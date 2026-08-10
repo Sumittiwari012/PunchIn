@@ -154,6 +154,11 @@ export default function EmployeeHome({ user }) {
 
   return (
     <div className="home-view">
+      {/* Small, scoped styles for the late/early badges GetAttendance now
+          returns (lateLogin / earlyLogout) — kept inline so nothing needs
+          to be hand-merged into EmployeeHome.css. */}
+      <style>{HISTORY_BADGE_STYLES}</style>
+
       <div className="punch-card">
         <button
           className={`dial ${openLog ? "dial--active" : ""} ${busy ? "dial--busy" : ""}`}
@@ -189,9 +194,14 @@ export default function EmployeeHome({ user }) {
         </button>
 
         <div className="punch-status">
-          {openLog
-            ? <>Punched in since {formatTime(openLog.loginDateTime)} at {openLog.officeName}</>
-            : "Not punched in"}
+          {openLog ? (
+            <>
+              Punched in since {formatTime(openLog.loginDateTime)} at {openLog.officeName}
+              {openLog.lateLogin && <span className="history-badge history-badge--late">Late</span>}
+            </>
+          ) : (
+            "Not punched in"
+          )}
         </div>
 
         {error && <div className="punch-error" role="alert">{error}</div>}
@@ -216,8 +226,14 @@ export default function EmployeeHome({ user }) {
               {logs.map((l) => (
                 <tr key={l.id}>
                   <td>{formatDate(l.loginDateTime)}</td>
-                  <td>{formatTime(l.loginDateTime)}</td>
-                  <td>{formatTime(l.logoutDateTime)}</td>
+                  <td>
+                    <span className="history-cell-time">{formatTime(l.loginDateTime)}</span>
+                    {l.lateLogin && <span className="history-badge history-badge--late">Late</span>}
+                  </td>
+                  <td>
+                    <span className="history-cell-time">{formatTime(l.logoutDateTime)}</span>
+                    {l.earlyLogout && <span className="history-badge history-badge--early">Early</span>}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -250,3 +266,32 @@ export default function EmployeeHome({ user }) {
     </div>
   );
 }
+
+// Scoped styles for the late-login / early-logout badges. Colors are
+// generic amber/red so they read fine regardless of EmployeeHome.css's
+// palette — adjust here if you want them to match a specific theme.
+const HISTORY_BADGE_STYLES = `
+.history-cell-time { margin-right: 6px; }
+.history-badge {
+  display: inline-block;
+  font-size: 0.68em;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.history-badge--late {
+  color: #b45309;
+  background: rgba(217, 119, 6, 0.14);
+  border: 1px solid rgba(217, 119, 6, 0.3);
+}
+.history-badge--early {
+  color: #b91c1c;
+  background: rgba(220, 38, 38, 0.12);
+  border: 1px solid rgba(220, 38, 38, 0.28);
+}
+.punch-status .history-badge { margin-left: 8px; }
+`;

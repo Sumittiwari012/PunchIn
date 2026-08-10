@@ -6,6 +6,11 @@ const API_BASE_URL = "https://punchin.runasp.net";
 
 const RESEND_COOLDOWN_SECONDS = 30;
 
+// localStorage key the verified profile is cached under. Keep this in
+// sync with anywhere else in the app that reads the cached profile back
+// out (e.g. on app load, to skip straight past the login screen).
+const PROFILE_STORAGE_KEY = "punchin_profile";
+
 async function postJson(path, body) {
   const res = await fetch(`${API_BASE_URL}${path}`, {
     method: "POST",
@@ -41,7 +46,7 @@ function isValidPhone(phone) {
  * Step 2 (phase "otp"):    POST /api/Employee/VerifyOtp  { phoneNumber, otpVal }
  *
  * On success, VerifyOtp returns:
- *   { message, userId, userTypeId, userTypeName, name, isAdmin }
+ *   { message, userId, userTypeId, userTypeName, name, isAdmin, officeId, companyId }
  *
  * Note the API sends the employee's display name back as `name` (sourced
  * from MUserDetail.userName server-side) — it's remapped to `userName`
@@ -144,7 +149,18 @@ export default function PhoneOtpLogin({ onAuthenticated }) {
         userName: data.name || phoneNumber.trim(),
         isAdmin: !!data.isAdmin,
         mobileNumber: phoneNumber.trim(),
+        officeId: data.officeId,
+        companyId: data.companyId,
       };
+
+      try {
+        localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
+      } catch (storageErr) {
+        // Storage can fail in private/incognito mode or when quota is
+        // exceeded — sign-in should still succeed for this session even
+        // if the profile can't be cached for next time.
+        console.error("PhoneOtpLogin: could not save profile to localStorage.", storageErr);
+      }
 
       if (typeof onAuthenticated === "function") {
         onAuthenticated(profile);

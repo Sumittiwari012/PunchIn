@@ -5,18 +5,20 @@ import ShiftsSection from "./ShiftsSection";
 import UserTypesSection from "./UserTypesSection";
 import EmpRolesSection from "./EmpRolesSection";
 import EmployeesSection from "./EmployeesSection";
+import AttendanceSection from "./AttendanceSection";
 
 const OFFICE_API_BASE = "https://punchin.runasp.net/api/Office";
 const SHIFT_API_BASE = "https://punchin.runasp.net/api/Shift";
 const USER_TYPE_API_BASE = "https://punchin.runasp.net/api/UserType";
 
 export default function CompanyDashboard({ company, onLogout }) {
-  const [activeSection, setActiveSection] = useState("offices"); // 'offices' | 'shifts' | 'userTypes' | 'employees' | 'empRoles'
+  const [activeSection, setActiveSection] = useState("offices"); // 'offices' | 'shifts' | 'userTypes' | 'employees' | 'empRoles' | 'attendance'
 
   // ── Offices (backed by the real API) ──
   // The list itself lives here because Shifts also needs it for its office
-  // dropdown. Add/edit/delete UI + logic lives in OfficesSection.jsx; it
-  // calls back into fetchOffices() to refresh.
+  // dropdown, and Attendance needs it for its office picker too. Add/edit/
+  // delete UI + logic lives in OfficesSection.jsx; it calls back into
+  // fetchOffices() to refresh.
   const [offices, setOffices] = useState([]);
   const [officesLoading, setOfficesLoading] = useState(true);
 
@@ -37,6 +39,13 @@ export default function CompanyDashboard({ company, onLogout }) {
   // form handling, and CRUD calls live in EmployeesSection.jsx. Note that
   // MUserDetail has no OfficeId/ShiftId/UserTypeId columns, so those
   // assignments are handled separately in EmpRolesSection, not here.
+
+  // ── Attendance ──
+  // Office -> employee -> date range lookup lives in AttendanceSection.jsx.
+  // It reuses the `offices` list already fetched here, calls AdminController's
+  // GetOfficeEmployees (officeId only, so it returns everyone mapped to that
+  // office) to populate the employee dropdown, then AttendanceController's
+  // GetAttendanceRange for the actual records.
 
   // Fetch offices from the server (used on mount and after add/update/delete)
   const fetchOffices = async () => {
@@ -500,6 +509,12 @@ export default function CompanyDashboard({ company, onLogout }) {
           >
             Emp Roles
           </button>
+          <button
+            className={`tab-btn ${activeSection === "attendance" ? "active" : ""}`}
+            onClick={() => setActiveSection("attendance")}
+          >
+            Attendance
+          </button>
         </div>
 
         {/* ----------------- OFFICES ----------------- */}
@@ -543,6 +558,14 @@ export default function CompanyDashboard({ company, onLogout }) {
         {/* ----------------- EMP ROLES ----------------- */}
         {activeSection === "empRoles" && (
           <EmpRolesSection companyId={company?.id} offices={offices} userTypes={userTypes} />
+        )}
+
+        {/* ----------------- ATTENDANCE ----------------- */}
+        {/* Office -> employee -> date range lookup. Reuses the offices list
+            fetched above; employee list and attendance records are fetched
+            inside AttendanceSection.jsx itself once an office is picked. */}
+        {activeSection === "attendance" && (
+          <AttendanceSection companyId={company?.id} offices={offices} />
         )}
       </div>
     </div>

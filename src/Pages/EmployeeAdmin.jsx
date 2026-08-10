@@ -1,128 +1,362 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { Clock, CalendarOff, ClipboardList, PenLine, Users } from "lucide-react";
+import { Clock, CalendarOff, ClipboardList, PenLine, Users, ChevronDown } from "lucide-react";
 
 /**
- * ── HARD-CODED FOR TESTING ───────────────────────────────────────────
- * Every network call below goes through the small mock functions in the
- * "MOCK DATA LAYER" block instead of a real fetch. Nothing here hits a
- * server — it's all in-memory, with a small setTimeout delay so loading
- * states are visible while you test the UI.
+ * ── WIRED TO THE REAL API ────────────────────────────────────────────
+ * - Employees: AdminController.GetOfficeEmployees (getOfficeEmployees())
+ * - Shifts: ShiftController.GetAllShifts (getShifts())
+ * - Assign a shift: AdminController.AssignEmployeeShift (assignEmployeeShift())
+ * - Shift Assigned tab: AdminController.GetEmpShift (getEmpShift()) reads
+ *   real data, and its Update button is wired to
+ *   AdminController.UpdateEmpShift (updateEmployeeShift()).
+ * - Weekly off tab: AdminController.GetWeeklyOff (getWeeklyOff()) reads
+ *   real data, and its single Assign/Update button is wired to
+ *   AdminController.AssignWeeklyOff (assignWeeklyOff()) for employees
+ *   without a pattern yet, or AdminController.UpdateWeeklyOff
+ *   (updateWeeklyOff()) for employees who already have one.
+ * - Attendance tab: AttendanceController.GetAttendanceRange
+ *   (getAttendanceRange()) — reads a single employee's log within an
+ *   optional date range, including the lateLogin/earlyLogout/gpsVerified
+ *   flags the backend now computes.
  *
- * When you're ready to wire this to the real backend, replace the
- * bodies of the mock functions (mockGetEmployees, mockGetShifts,
- * mockAssignShift, mockSetWeeklyOff, mockOverrideShiftRange,
- * mockGetAttendance, mockManualAttendance) with real `fetch` calls —
- * every component below only calls these, so that's the only place
- * that needs to change.
+ * Only manual attendance still goes through the small mock function in
+ * the "MOCK DATA LAYER" block below — swap it out the same way once that
+ * endpoint exists.
  * ──────────────────────────────────────────────────────────────────────
  */
+
+// Base URL of the AttendanceProject API. Point this at your actual host
+// (e.g. "https://localhost:5001/api/Admin" in dev), including protocol.
+const API_BASE_URL = "https://punchin.runasp.net/api/Admin";
 
 const MOCK_DELAY_MS = 500;
 const delay = (ms = MOCK_DELAY_MS) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Used only when no `user` prop is passed in, so this screen can be opened
-// standalone for testing. Real usage should always pass a logged-in admin.
-const DEFAULT_TEST_USER = { userId: 1, isAdmin: true, companyId: 1 };
+// standalone for testing. Real usage should always pass a logged-in admin,
+// including which office they administer and their own userId (used as
+// reportingToUserId so we pull employees who report to them).
+const DEFAULT_TEST_USER = { userId: 1, isAdmin: true, companyId: 1, officeId: 1 };
 
-// Employees now just carry identity + contact info. Their shift assignment
-// lives in `shiftId`, which is looked up against MOCK_SHIFTS wherever a
-// shift name needs to be shown (see the Shift Assigned tab below).
-const MOCK_EMPLOYEES = [
-  { userId: 101, userName: "Aditi Sharma", contactNumber: "+91 98200 11234", shiftId: 1 },
-  { userId: 102, userName: "Rahul Verma", contactNumber: "+91 90040 55678", shiftId: 1 },
-  { userId: 103, userName: "Priya Nair", contactNumber: "+91 99870 22341", shiftId: 2 },
-  { userId: 104, userName: "Sandeep Roy", contactNumber: "+91 98300 76512", shiftId: 1 },
-  { userId: 105, userName: "Meera Iyer", contactNumber: "+91 97654 33890", shiftId: 3 },
-  { userId: 106, userName: "Karan Mehta", contactNumber: "+91 96540 12987", shiftId: 1 },
-  { userId: 107, userName: "Ishita Dutta", contactNumber: "+91 91234 65490", shiftId: 2 },
-  { userId: 108, userName: "Vivek Chatterjee", contactNumber: "+91 90123 44567", shiftId: 1 }
-];
+// Calls GET /api/Admin/GetOfficeEmployees?officeId=...&reportingToUserId=...
+// and maps the response to { userId, userName, contactNumber, shiftId }.
+// shiftId isn't returned by this endpoint yet, so it comes back null —
+// the Shift Assigned tab will show these as "Unassigned" until a shift
+// endpoint is wired in too.
+async function getOfficeEmployees(officeId, reportingToUserId) {
+  const url = `${API_BASE_URL}/GetOfficeEmployees?officeId=${encodeURIComponent(
+    officeId
+  )}&reportingToUserId=${encodeURIComponent(reportingToUserId)}`;
 
-const MOCK_SHIFTS = [
-  { id: 1, name: "General", startTime: "09:00", endTime: "18:00" },
-  { id: 2, name: "Evening", startTime: "14:00", endTime: "23:00" },
-  { id: 3, name: "Night", startTime: "22:00", endTime: "07:00" }
-];
-
-const WEEKDAYS = [
-  { value: "Mon", label: "Mon" },
-  { value: "Tue", label: "Tue" },
-  { value: "Wed", label: "Wed" },
-  { value: "Thu", label: "Thu" },
-  { value: "Fri", label: "Fri" },
-  { value: "Sat", label: "Sat" },
-  { value: "Sun", label: "Sun" }
-];
-
-// A handful of sample attendance rows per employee, so the Attendance tab
-// has something to show regardless of which employee you pick.
-function buildMockAttendance(userId) {
-  const today = new Date();
-  const rows = [];
-  for (let i = 0; i < 6; i++) {
-    const day = new Date(today);
-    day.setDate(day.getDate() - i);
-    const login = new Date(day);
-    login.setHours(9, Math.floor(Math.random() * 20), 0, 0);
-    const logout = new Date(day);
-    logout.setHours(18, Math.floor(Math.random() * 30), 0, 0);
-    const isLast = i === 0;
-    rows.push({
-      id: userId * 1000 + i,
-      userId,
-      loginDateTime: login.toISOString(),
-      logoutDateTime: isLast && userId % 2 === 0 ? null : logout.toISOString(),
-      gpsVerified: i !== 2 // fake one "not verified" day for variety
-    });
-  }
-  return rows;
-}
-
-// ── MOCK DATA LAYER — swap these bodies out for real fetch calls later ──
-
-async function mockGetEmployees() {
-  await delay();
-  return MOCK_EMPLOYEES;
-}
-
-async function mockGetShifts() {
-  await delay(300);
-  return MOCK_SHIFTS;
-}
-
-async function mockAssignShift({ userIds, shiftId, effectiveFrom }) {
-  await delay();
-  console.log("[mock] AssignShift", { userIds, shiftId, effectiveFrom });
-  // Keep the in-memory mock list in sync so the Shift Assigned tab reflects
-  // the change immediately without a full refetch.
-  userIds.forEach((id) => {
-    const emp = MOCK_EMPLOYEES.find((e) => e.userId === id);
-    if (emp) emp.shiftId = shiftId;
+  const response = await fetch(url, {
+    method: "GET",
+    headers: { Accept: "application/json" }
   });
-  return { message: "Shift assigned (mock)." };
+
+  // The API returns 404 when the office doesn't exist OR when nobody
+  // reports to this user in this office — treat both as "no employees"
+  // rather than a hard error, so the picker just shows an empty state.
+  if (response.status === 404) {
+    return [];
+  }
+  if (!response.ok) {
+    throw new Error(`Failed to load employees (${response.status}).`);
+  }
+
+  const data = await response.json();
+  return (Array.isArray(data) ? data : []).map((e) => ({
+    userId: e.id,
+    userName: e.userName,
+    contactNumber: e.mobileNumber,
+    shiftId: e.shiftId ?? null
+  }));
 }
 
-// Week off is a standing weekly pattern per employee (e.g. "Sat + Sun, every week"),
-// not a one-off date — this replaces whatever weekly-off days they had before.
-async function mockSetWeeklyOff({ userId, weeklyOffDays }) {
-  await delay();
-  console.log("[mock] SetWeeklyOff", { userId, weeklyOffDays });
-  return { message: "Weekly off updated (mock)." };
+// Calls POST /api/Admin/AssignEmployeeShift with a single employee's
+// assignment: { adminUserId, employeeUserId, shiftId, companyId, officeId,
+// daysOfWeek }. daysOfWeek is a list of DayOfWeek's numeric values
+// (Sunday=0 .. Saturday=6) — System.Text.Json serializes/deserializes
+// enums as numbers by default unless the API adds a string converter.
+// The endpoint itself only accepts one employee per call, so assigning
+// several people loops this — see handleAssign in ShiftAssignTab.
+async function assignEmployeeShift({ adminUserId, employeeUserId, shiftId, companyId, officeId, daysOfWeek }) {
+  const response = await fetch(`${API_BASE_URL}/AssignEmployeeShift`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({
+      adminUserId,
+      employeeUserId,
+      shiftId,
+      companyId,
+      officeId,
+      daysOfWeek
+    })
+  });
+
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    // no JSON body — fall through, response.ok is still checked below
+  }
+
+  if (!response.ok) {
+    throw new Error(data?.message || `Failed to assign shift (${response.status}).`);
+  }
+
+  // The endpoint returns 200 even when the employee already has a shift
+  // pattern (it declines to overwrite it) — surface that message so the
+  // caller can tell "assigned" from "already assigned" apart.
+  return {
+    message: data?.message || "Shift assigned.",
+    alreadyAssigned: /already assigned/i.test(data?.message || "")
+  };
 }
 
-// Shift override applies across a date range (e.g. covering someone for a week),
-// not a single day.
-async function mockOverrideShiftRange({ userId, fromDate, toDate, shiftId }) {
-  await delay();
-  console.log("[mock] OverrideShiftRange", { userId, fromDate, toDate, shiftId });
-  return { message: "Shift override saved (mock)." };
+// Calls PUT /api/Admin/UpdateEmpShift with the same payload shape as
+// AssignEmployeeShift — replaces whatever shift pattern rows the employee
+// currently has with the given shift + day set. Used by the Shift Assigned
+// tab's Update button, once an employee already has a pattern to update
+// (UpdateEmpShift 404s if they don't — assign one first via AssignEmployeeShift).
+async function updateEmployeeShift({ adminUserId, employeeUserId, shiftId, companyId, officeId, daysOfWeek }) {
+  const response = await fetch(`${API_BASE_URL}/UpdateEmpShift`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({
+      adminUserId,
+      employeeUserId,
+      shiftId,
+      companyId,
+      officeId,
+      daysOfWeek
+    })
+  });
+
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    // no JSON body — fall through, response.ok is still checked below
+  }
+
+  if (!response.ok) {
+    throw new Error(data?.message || `Failed to update shift (${response.status}).`);
+  }
+
+  return { message: data?.message || "Shift updated." };
 }
 
-async function mockGetAttendance({ userId, fromDate, toDate }) {
-  await delay();
-  console.log("[mock] GetAttendance", { userId, fromDate, toDate });
-  return buildMockAttendance(userId);
+// Calls GET /api/Admin/GetEmpShift?officeId=... — returns every employee
+// in the office who currently has a shift pattern, each with their
+// shift(s) and the days-of-week that shift applies on. Maps
+// AdminController.GetEmpShift's shape:
+//   [{ userId, userName, mobileNumber, shifts: [{ shiftId, shiftName,
+//      startTime, endTime, daysOfWeek: [0..6] }] }]
+// into a Map<userId, { shiftId, shiftName, startTime, endTime, daysOfWeek }>
+// keyed for quick lookup from the employee list. An employee only ends up
+// with more than one entry in `shifts` if they somehow have rows on two
+// different shifts — that's an edge case the backend allows for, but this
+// UI only edits one shift + day-set per employee, so we just take the
+// first one.
+async function getEmpShift(officeId) {
+  const url = `${API_BASE_URL}/GetEmpShift?officeId=${encodeURIComponent(officeId)}`;
+
+  const response = await fetch(url, {
+    method: "GET",
+    headers: { Accept: "application/json" }
+  });
+
+  // 404 means nobody in this office has a shift pattern yet — treat that
+  // as "no assignments" rather than an error.
+  if (response.status === 404) {
+    return new Map();
+  }
+  if (!response.ok) {
+    throw new Error(`Failed to load shift assignments (${response.status}).`);
+  }
+
+  const data = await response.json();
+  const map = new Map();
+  (Array.isArray(data) ? data : []).forEach((entry) => {
+    const firstShift = Array.isArray(entry.shifts) ? entry.shifts[0] : null;
+    if (!firstShift) return;
+    map.set(entry.userId, {
+      shiftId: firstShift.shiftId,
+      shiftName: firstShift.shiftName,
+      startTime: firstShift.startTime,
+      endTime: firstShift.endTime,
+      daysOfWeek: Array.isArray(firstShift.daysOfWeek) ? firstShift.daysOfWeek : []
+    });
+  });
+  return map;
 }
+
+// Days available for the AssignEmployeeShift / UpdateEmpShift /
+// AssignWeeklyOff / UpdateWeeklyOff forms, mapped to .NET's DayOfWeek
+// numeric values (Sunday=0 .. Saturday=6) — shared by the shift tabs and
+// the weekly off tab since both DTOs use the same convention.
+const SHIFT_DAY_OPTIONS = [
+  { label: "Sun", value: 0 },
+  { label: "Mon", value: 1 },
+  { label: "Tue", value: 2 },
+  { label: "Wed", value: 3 },
+  { label: "Thu", value: 4 },
+  { label: "Fri", value: 5 },
+  { label: "Sat", value: 6 }
+];
+
+// Base URL of the Shift controller. Same host as the Admin controller,
+// different route segment.
+const SHIFT_API_BASE_URL = "https://punchin.runasp.net/api/Shift";
+
+// Calls GET /api/Shift/GetAllShifts?companyId=... and maps MShift's
+// { id, shiftName, startTime, endTime, companyId } (as serialized by
+// System.Text.Json's default camelCase policy) to the UI's shift shape
+// { id, name, startTime, endTime }. TimeSpan serializes as "HH:mm:ss",
+// trimmed here to "HH:mm" to match what the rest of the UI expects.
+async function getShifts(companyId) {
+  const url = `${SHIFT_API_BASE_URL}/GetAllShifts?companyId=${encodeURIComponent(companyId)}`;
+
+  const response = await fetch(url, {
+    method: "GET",
+    headers: { Accept: "application/json" }
+  });
+
+  if (!response.ok) {
+    throw new Error(`Failed to load shifts (${response.status}).`);
+  }
+
+  const data = await response.json();
+  return (Array.isArray(data) ? data : []).map((s) => ({
+    id: s.id,
+    name: s.shiftName,
+    startTime: (s.startTime || "").slice(0, 5),
+    endTime: (s.endTime || "").slice(0, 5)
+  }));
+}
+
+// Calls GET /api/Admin/GetWeeklyOff?officeId=... — returns every employee
+// in the office who currently has a weekly-off pattern, each with the
+// days they're off. Maps AdminController.GetWeeklyOff's shape:
+//   [{ userId, userName, mobileNumber, weekOffDays: [0..6] }]
+// into a Map<userId, weekOffDays[]> keyed for quick lookup from the
+// employee list — same lookup pattern as getEmpShift() above, just
+// without the per-shift grouping since weekly off has no shift to key on.
+async function getWeeklyOff(officeId) {
+  const url = `${API_BASE_URL}/GetWeeklyOff?officeId=${encodeURIComponent(officeId)}`;
+
+  const response = await fetch(url, {
+    method: "GET",
+    headers: { Accept: "application/json" }
+  });
+
+  // 404 means nobody in this office has a weekly-off pattern yet — treat
+  // that as "no assignments" rather than an error.
+  if (response.status === 404) {
+    return new Map();
+  }
+  if (!response.ok) {
+    throw new Error(`Failed to load weekly off data (${response.status}).`);
+  }
+
+  const data = await response.json();
+  const map = new Map();
+  (Array.isArray(data) ? data : []).forEach((entry) => {
+    map.set(entry.userId, Array.isArray(entry.weekOffDays) ? entry.weekOffDays : []);
+  });
+  return map;
+}
+
+// Calls POST /api/Admin/AssignWeeklyOff with a single employee's standing
+// weekly-off pattern: { adminUserId, employeeUserId, companyId,
+// weekOffDays }. weekOffDays is a list of DayOfWeek's numeric values
+// (Sunday=0 .. Saturday=6) — same convention as daysOfWeek above. The
+// endpoint declines to overwrite an existing pattern (returns 200 with an
+// "already has a weekly off pattern" message instead) — surfaced here as
+// alreadyAssigned so the caller can flip that row over to Update.
+async function assignWeeklyOff({ adminUserId, employeeUserId, companyId, weekOffDays }) {
+  const response = await fetch(`${API_BASE_URL}/AssignWeeklyOff`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ adminUserId, employeeUserId, companyId, weekOffDays })
+  });
+
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    // no JSON body — fall through, response.ok is still checked below
+  }
+
+  if (!response.ok) {
+    throw new Error(data?.message || `Failed to set weekly off (${response.status}).`);
+  }
+
+  return {
+    message: data?.message || "Weekly off set.",
+    alreadyAssigned: /already has a weekly off pattern/i.test(data?.message || "")
+  };
+}
+
+// Calls PUT /api/Admin/UpdateWeeklyOff with the same payload shape as
+// AssignWeeklyOff — replaces whatever weekly-off rows the employee
+// currently has with the given day set. UpdateWeeklyOff 404s if the
+// employee has no existing pattern — assign one first via AssignWeeklyOff.
+async function updateWeeklyOff({ adminUserId, employeeUserId, companyId, weekOffDays }) {
+  const response = await fetch(`${API_BASE_URL}/UpdateWeeklyOff`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ adminUserId, employeeUserId, companyId, weekOffDays })
+  });
+
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    // no JSON body — fall through, response.ok is still checked below
+  }
+
+  if (!response.ok) {
+    throw new Error(data?.message || `Failed to update weekly off (${response.status}).`);
+  }
+
+  return { message: data?.message || "Weekly off updated." };
+}
+
+// Base URL of the Attendance controller. Same host, different route
+// segment — same convention as SHIFT_API_BASE_URL above.
+const ATTENDANCE_API_BASE_URL = "https://punchin.runasp.net/api/Attendance";
+
+// Calls GET /api/Attendance/GetAttendanceRange?userId=...&fromDate=...&toDate=...
+// and returns the raw array of logs — already in the shape the table
+// below expects: { id, loginDateTime, logoutDateTime, gpsVerified,
+// lateLogin, earlyLogout, ... }. fromDate/toDate are optional (both
+// inclusive of the whole day on the backend); omitted here whenever the
+// picker's date fields are left blank, in which case the endpoint just
+// returns the employee's full history.
+async function getAttendanceRange({ userId, fromDate, toDate }) {
+  const params = new URLSearchParams({ userId: String(userId) });
+  if (fromDate) params.set("fromDate", fromDate);
+  if (toDate) params.set("toDate", toDate);
+
+  const url = `${ATTENDANCE_API_BASE_URL}/GetAttendanceRange?${params.toString()}`;
+
+  const response = await fetch(url, {
+    method: "GET",
+    headers: { Accept: "application/json" }
+  });
+
+  if (!response.ok) {
+    throw new Error(`Failed to load attendance (${response.status}).`);
+  }
+
+  const data = await response.json();
+  return Array.isArray(data) ? data : [];
+}
+
+// ── MOCK DATA LAYER — swap this body out for a real fetch call later ──
+// (Everything else — employees, shifts, weekly off, and attendance — is
+// real now; see the functions above.)
 
 async function mockManualAttendance({ userIds, date, loginTime, logoutTime, note }) {
   await delay();
@@ -133,7 +367,7 @@ async function mockManualAttendance({ userIds, date, loginTime, logoutTime, note
 const TABS = [
   { id: "shift", label: "Shifts", icon: Clock },
   { id: "assigned", label: "Assigned", icon: Users },
-  { id: "override", label: "Overrides", icon: CalendarOff },
+  { id: "override", label: "Weekly off", icon: CalendarOff },
   { id: "attendance", label: "Attendance", icon: ClipboardList },
   { id: "manual", label: "Manual", icon: PenLine }
 ];
@@ -161,11 +395,12 @@ export default function EmployeeAdmin({ user }) {
   const [employeesLoading, setEmployeesLoading] = useState(true);
   const [employeesError, setEmployeesError] = useState("");
 
+  // Employees who report to this admin, within the office they administer.
   const reloadEmployees = () => {
     setEmployeesLoading(true);
     setEmployeesError("");
-    return mockGetEmployees()
-      .then((data) => setEmployees(Array.isArray(data) ? data : []))
+    return getOfficeEmployees(effectiveUser.officeId, effectiveUser.userId)
+      .then((data) => setEmployees(data))
       .catch((err) => setEmployeesError(err.message || "Could not load employees."))
       .finally(() => setEmployeesLoading(false));
   };
@@ -174,9 +409,9 @@ export default function EmployeeAdmin({ user }) {
     let cancelled = false;
     setEmployeesLoading(true);
     setEmployeesError("");
-    mockGetEmployees()
+    getOfficeEmployees(effectiveUser.officeId, effectiveUser.userId)
       .then((data) => {
-        if (!cancelled) setEmployees(Array.isArray(data) ? data : []);
+        if (!cancelled) setEmployees(data);
       })
       .catch((err) => {
         if (!cancelled) setEmployeesError(err.message || "Could not load employees.");
@@ -187,7 +422,8 @@ export default function EmployeeAdmin({ user }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveUser.officeId, effectiveUser.userId]);
 
   const activeTabMeta = TABS.find((t) => t.id === activeTab);
 
@@ -230,13 +466,32 @@ export default function EmployeeAdmin({ user }) {
       ) : (
         <div className="admin-panel">
           {activeTab === "shift" && (
-            <ShiftAssignTab employees={employees} loading={employeesLoading} onAssigned={reloadEmployees} />
+            <ShiftAssignTab
+              employees={employees}
+              loading={employeesLoading}
+              onAssigned={reloadEmployees}
+              companyId={effectiveUser.companyId}
+              officeId={effectiveUser.officeId}
+              adminUserId={effectiveUser.userId}
+            />
           )}
           {activeTab === "assigned" && (
-            <ShiftAssignedTab employees={employees} loading={employeesLoading} onUpdated={reloadEmployees} />
+            <ShiftAssignedTab
+              employees={employees}
+              loading={employeesLoading}
+              companyId={effectiveUser.companyId}
+              officeId={effectiveUser.officeId}
+              adminUserId={effectiveUser.userId}
+            />
           )}
           {activeTab === "override" && (
-            <OverrideTab employees={employees} loading={employeesLoading} />
+            <WeeklyOffTab
+              employees={employees}
+              loading={employeesLoading}
+              companyId={effectiveUser.companyId}
+              officeId={effectiveUser.officeId}
+              adminUserId={effectiveUser.userId}
+            />
           )}
           {activeTab === "attendance" && (
             <AttendanceTab employees={employees} loading={employeesLoading} />
@@ -305,33 +560,84 @@ function EmployeePicker({ employees, loading, selected, onChange, multi = true }
   );
 }
 
-/* ── Tab 1: Assign Shift (one or many employees → one shift) ── */
-function ShiftAssignTab({ employees, loading, onAssigned }) {
+/* ── Tab 1: Assign Shift (one or many employees → one shift + days) ── */
+function ShiftAssignTab({ employees, loading, onAssigned, companyId, officeId, adminUserId }) {
   const [shifts, setShifts] = useState([]);
   const [shiftsLoading, setShiftsLoading] = useState(true);
+  const [shiftsError, setShiftsError] = useState("");
   const [selectedIds, setSelectedIds] = useState([]);
   const [shiftId, setShiftId] = useState("");
-  const [effectiveFrom, setEffectiveFrom] = useState("");
+  const [selectedDays, setSelectedDays] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
 
   useEffect(() => {
-    mockGetShifts()
-      .then((data) => setShifts(Array.isArray(data) ? data : []))
-      .catch(() => setShifts([]))
-      .finally(() => setShiftsLoading(false));
-  }, []);
+    let cancelled = false;
+    setShiftsLoading(true);
+    setShiftsError("");
+    getShifts(companyId)
+      .then((data) => {
+        if (!cancelled) setShifts(data);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setShifts([]);
+          setShiftsError(err.message || "Could not load shifts.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setShiftsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [companyId]);
 
-  const canSubmit = selectedIds.length > 0 && shiftId && effectiveFrom && !submitting;
+  const toggleDay = (value) => {
+    setSelectedDays((prev) => (prev.includes(value) ? prev.filter((d) => d !== value) : [...prev, value]));
+  };
+
+  const canSubmit = selectedIds.length > 0 && shiftId && selectedDays.length > 0 && !submitting;
 
   const handleAssign = async () => {
     setSubmitting(true);
     setFeedback(null);
     try {
-      await mockAssignShift({ userIds: selectedIds, shiftId: Number(shiftId), effectiveFrom });
-      setFeedback({ type: "success", text: `Shift assigned to ${selectedIds.length} employee(s).` });
-      setSelectedIds([]);
-      onAssigned?.();
+      // The endpoint assigns one employee at a time, so fan out a call
+      // per selected employee and tally the outcomes.
+      const results = await Promise.allSettled(
+        selectedIds.map((employeeUserId) =>
+          assignEmployeeShift({
+            adminUserId,
+            employeeUserId,
+            shiftId: Number(shiftId),
+            companyId,
+            officeId,
+            daysOfWeek: selectedDays
+          })
+        )
+      );
+
+      const assignedCount = results.filter((r) => r.status === "fulfilled" && !r.value.alreadyAssigned).length;
+      const alreadyAssignedCount = results.filter((r) => r.status === "fulfilled" && r.value.alreadyAssigned).length;
+      const failedCount = results.filter((r) => r.status === "rejected").length;
+
+      const parts = [];
+      if (assignedCount > 0) parts.push(`Shift assigned to ${assignedCount} employee(s).`);
+      if (alreadyAssignedCount > 0) parts.push(`${alreadyAssignedCount} already had a shift assigned — update it from the Assigned tab instead.`);
+      if (failedCount > 0) parts.push(`${failedCount} failed.`);
+
+      setFeedback({
+        type: failedCount > 0 && assignedCount === 0 ? "error" : "success",
+        text: parts.join(" ")
+      });
+
+      if (assignedCount > 0) {
+        setSelectedIds([]);
+        setShiftId("");
+        setSelectedDays([]);
+        onAssigned?.();
+      }
     } catch (err) {
       setFeedback({ type: "error", text: err.message || "Could not assign shift." });
     } finally {
@@ -342,7 +648,7 @@ function ShiftAssignTab({ employees, loading, onAssigned }) {
   return (
     <div className="admin-card">
       <h4 className="admin-section-title">Assign a shift</h4>
-      <p className="admin-copy-sm">Pick one or more employees, choose a shift, and set when it starts.</p>
+      <p className="admin-copy-sm">Pick one or more employees, choose a shift, and the days it applies.</p>
 
       <div className="admin-field">
         <label className="admin-label">Employees</label>
@@ -353,6 +659,8 @@ function ShiftAssignTab({ employees, loading, onAssigned }) {
         <label className="admin-label">Shift</label>
         {shiftsLoading ? (
           <p className="admin-muted">Loading shifts…</p>
+        ) : shiftsError ? (
+          <p className="admin-error-text">{shiftsError}</p>
         ) : (
           <select className="admin-input" value={shiftId} onChange={(e) => setShiftId(e.target.value)}>
             <option value="">Select a shift…</option>
@@ -366,8 +674,19 @@ function ShiftAssignTab({ employees, loading, onAssigned }) {
       </div>
 
       <div className="admin-field">
-        <label className="admin-label">Effective from</label>
-        <input className="admin-input" type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} />
+        <label className="admin-label">Days this shift applies</label>
+        <div className="admin-chip-row">
+          {SHIFT_DAY_OPTIONS.map((d) => (
+            <button
+              key={d.value}
+              type="button"
+              className={`admin-chip ${selectedDays.includes(d.value) ? "admin-chip--active" : ""}`}
+              onClick={() => toggleDay(d.value)}
+            >
+              {d.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {feedback && (
@@ -381,27 +700,89 @@ function ShiftAssignTab({ employees, loading, onAssigned }) {
   );
 }
 
-/* ── Tab 2: Shift Assigned — see who's on what shift, update inline ── */
-function ShiftAssignedTab({ employees, loading, onUpdated }) {
+/* ── Tab 2: Shift Assigned — click an employee to see their full shift +
+   day pattern, pulled from GetEmpShift. Editing lights up the Update
+   button, which calls AdminController.UpdateEmpShift to persist the new
+   shift + day set for that employee. ── */
+function ShiftAssignedTab({ employees, loading, companyId, officeId, adminUserId }) {
   const [shifts, setShifts] = useState([]);
   const [shiftsLoading, setShiftsLoading] = useState(true);
+  const [shiftsError, setShiftsError] = useState("");
+
+  // assignments: Map<userId, { shiftId, shiftName, startTime, endTime, daysOfWeek }>
+  // for every employee GetEmpShift returned as currently having a pattern.
+  // Employees not in this map simply have no shift assigned yet.
+  const [assignments, setAssignments] = useState(new Map());
+  const [assignmentsLoading, setAssignmentsLoading] = useState(true);
+  const [assignmentsError, setAssignmentsError] = useState("");
+
   const [query, setQuery] = useState("");
-  const [drafts, setDrafts] = useState({}); // userId -> pending shiftId while editing
-  const [savingId, setSavingId] = useState(null);
-  const [feedback, setFeedback] = useState(null); // { userId, type, text }
+  const [expandedId, setExpandedId] = useState(null);
+
+  // original[userId] = { shiftId, daysOfWeek } as loaded from the API —
+  // the baseline the dirty-check compares against.
+  // draft[userId]    = { shiftId, daysOfWeek } as currently edited in the panel.
+  const [original, setOriginal] = useState({});
+  const [draft, setDraft] = useState({});
+
+  // userId of the row currently mid-save, and any per-row success/error
+  // message from the last update attempt for that employee.
+  const [updatingId, setUpdatingId] = useState(null);
+  const [rowFeedback, setRowFeedback] = useState({});
 
   useEffect(() => {
-    mockGetShifts()
-      .then((data) => setShifts(Array.isArray(data) ? data : []))
-      .catch(() => setShifts([]))
-      .finally(() => setShiftsLoading(false));
-  }, []);
+    let cancelled = false;
+    setShiftsLoading(true);
+    setShiftsError("");
+    getShifts(companyId)
+      .then((data) => {
+        if (!cancelled) setShifts(data);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setShifts([]);
+          setShiftsError(err.message || "Could not load shifts.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setShiftsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [companyId]);
 
-  const shiftById = useMemo(() => {
-    const map = {};
-    shifts.forEach((s) => (map[s.id] = s));
-    return map;
-  }, [shifts]);
+  useEffect(() => {
+    let cancelled = false;
+    setAssignmentsLoading(true);
+    setAssignmentsError("");
+    getEmpShift(officeId)
+      .then((map) => {
+        if (cancelled) return;
+        setAssignments(map);
+        // Seed original/draft for every employee up front, from whatever
+        // GetEmpShift returned (or "unassigned" if they weren't in it).
+        const nextOriginal = {};
+        employees.forEach((emp) => {
+          const a = map.get(emp.userId);
+          nextOriginal[emp.userId] = a
+            ? { shiftId: a.shiftId, daysOfWeek: a.daysOfWeek }
+            : { shiftId: null, daysOfWeek: [] };
+        });
+        setOriginal(nextOriginal);
+        setDraft(nextOriginal);
+      })
+      .catch((err) => {
+        if (!cancelled) setAssignmentsError(err.message || "Could not load shift assignments.");
+      })
+      .finally(() => {
+        if (!cancelled) setAssignmentsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [officeId, employees]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -411,39 +792,90 @@ function ShiftAssignedTab({ employees, loading, onUpdated }) {
     );
   }, [employees, query]);
 
-  const draftFor = (emp) => (emp.userId in drafts ? drafts[emp.userId] : emp.shiftId ?? "");
-
-  const handleChange = (userId, value) => {
-    setDrafts((prev) => ({ ...prev, [userId]: value === "" ? "" : Number(value) }));
-    setFeedback(null);
+  const handleRowClick = (emp) => {
+    setExpandedId((prev) => (prev === emp.userId ? null : emp.userId));
   };
 
-  const handleSave = async (emp) => {
-    const newShiftId = draftFor(emp);
-    if (!newShiftId || newShiftId === emp.shiftId) return;
-    setSavingId(emp.userId);
-    setFeedback(null);
+  const setDraftShift = (userId, value) => {
+    setDraft((prev) => ({
+      ...prev,
+      [userId]: { ...prev[userId], shiftId: value === "" ? null : Number(value) }
+    }));
+  };
+
+  const toggleDraftDay = (userId, day) => {
+    setDraft((prev) => {
+      const current = prev[userId]?.daysOfWeek || [];
+      const daysOfWeek = current.includes(day) ? current.filter((d) => d !== day) : [...current, day];
+      return { ...prev, [userId]: { ...prev[userId], daysOfWeek } };
+    });
+  };
+
+  const sameDays = (a = [], b = []) => a.length === b.length && [...a].sort().join(",") === [...b].sort().join(",");
+
+  const isDirty = (userId) => {
+    const o = original[userId];
+    const d = draft[userId];
+    if (!o || !d) return false;
+    return o.shiftId !== d.shiftId || !sameDays(o.daysOfWeek, d.daysOfWeek);
+  };
+
+  // Calls AdminController.UpdateEmpShift with this employee's current
+  // draft (shift + days), then syncs the local baseline and the collapsed
+  // row's summary so the UI reflects what was just saved without needing
+  // a full refetch.
+  const handleUpdate = async (emp) => {
+    const d = draft[emp.userId];
+    if (!d) return;
+
+    setUpdatingId(emp.userId);
+    setRowFeedback((prev) => ({ ...prev, [emp.userId]: null }));
+
     try {
-      await mockAssignShift({
-        userIds: [emp.userId],
-        shiftId: newShiftId,
-        effectiveFrom: new Date().toISOString().slice(0, 10)
+      await updateEmployeeShift({
+        adminUserId,
+        employeeUserId: emp.userId,
+        shiftId: d.shiftId,
+        companyId,
+        officeId,
+        daysOfWeek: d.daysOfWeek
       });
-      setFeedback({ userId: emp.userId, type: "success", text: "Updated." });
-      setDrafts((prev) => {
-        const next = { ...prev };
-        delete next[emp.userId];
+
+      setOriginal((prev) => ({
+        ...prev,
+        [emp.userId]: { shiftId: d.shiftId, daysOfWeek: d.daysOfWeek }
+      }));
+
+      setAssignments((prev) => {
+        const next = new Map(prev);
+        const shiftMeta = shifts.find((s) => s.id === d.shiftId);
+        if (shiftMeta) {
+          next.set(emp.userId, {
+            shiftId: shiftMeta.id,
+            shiftName: shiftMeta.name,
+            startTime: shiftMeta.startTime,
+            endTime: shiftMeta.endTime,
+            daysOfWeek: d.daysOfWeek
+          });
+        }
         return next;
       });
-      onUpdated?.();
+
+      setRowFeedback((prev) => ({
+        ...prev,
+        [emp.userId]: { type: "success", text: "Shift updated." }
+      }));
     } catch (err) {
-      setFeedback({ userId: emp.userId, type: "error", text: err.message || "Could not update." });
+      setRowFeedback((prev) => ({
+        ...prev,
+        [emp.userId]: { type: "error", text: err.message || "Could not update shift." }
+      }));
     } finally {
-      setSavingId(null);
+      setUpdatingId(null);
     }
   };
 
-  if (loading || shiftsLoading) {
+  if (loading || shiftsLoading || assignmentsLoading) {
     return (
       <div className="admin-card">
         <h4 className="admin-section-title">Shift assigned</h4>
@@ -455,7 +887,11 @@ function ShiftAssignedTab({ employees, loading, onUpdated }) {
   return (
     <div className="admin-card">
       <h4 className="admin-section-title">Shift assigned</h4>
-      <p className="admin-copy-sm">See which shift each employee is currently on, and change it here.</p>
+      <p className="admin-copy-sm">Tap an employee to see their shift and duty days, and edit them here.</p>
+
+      {(shiftsError || assignmentsError) && (
+        <p className="admin-error-text">{shiftsError || assignmentsError}</p>
+      )}
 
       <div className="admin-field">
         <input
@@ -472,49 +908,80 @@ function ShiftAssignedTab({ employees, loading, onUpdated }) {
       ) : (
         <div className="admin-assigned-list">
           {filtered.map((emp) => {
-            const draftValue = draftFor(emp);
-            const isDirty = draftValue !== "" && draftValue !== emp.shiftId;
-            const isSaving = savingId === emp.userId;
-            const rowFeedback = feedback && feedback.userId === emp.userId ? feedback : null;
+            const isOpen = expandedId === emp.userId;
+            const current = assignments.get(emp.userId);
+            const d = draft[emp.userId];
+            const dirty = isDirty(emp.userId);
+            const isSaving = updatingId === emp.userId;
+            const feedback = rowFeedback[emp.userId];
+            // Needs a real shift and at least one day selected before the
+            // API call is worth making — UpdateEmpShift 400s otherwise.
+            const canUpdate = dirty && !!d?.shiftId && (d?.daysOfWeek?.length || 0) > 0 && !isSaving;
+
             return (
-              <div key={emp.userId} className="admin-assigned-row">
-                <div className="admin-assigned-info">
+              <div key={emp.userId} className={`admin-assigned-row ${isOpen ? "admin-assigned-row--open" : ""}`}>
+                <button
+                  type="button"
+                  className="admin-assigned-summary"
+                  aria-expanded={isOpen}
+                  onClick={() => handleRowClick(emp)}
+                >
                   <span className="admin-picker-avatar">{(emp.userName || "?").charAt(0)}</span>
-                  <div>
+                  <div className="admin-assigned-summary-text">
                     <div className="admin-picker-name">{emp.userName}</div>
-                    <div className="admin-assigned-contact">{emp.contactNumber || "—"}</div>
+                    <div className="admin-assigned-contact">{current ? current.shiftName : "Unassigned"}</div>
                   </div>
-                </div>
-                <div className="admin-assigned-controls">
-                  <select
-                    className="admin-input admin-input--compact"
-                    value={draftValue}
-                    onChange={(e) => handleChange(emp.userId, e.target.value)}
-                  >
-                    <option value="">Unassigned</option>
-                    {shifts.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.startTime}–{s.endTime})
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    className="admin-btn admin-btn--secondary admin-btn--compact"
-                    disabled={!isDirty || isSaving}
-                    onClick={() => handleSave(emp)}
-                  >
-                    {isSaving ? "Saving…" : "Update"}
-                  </button>
-                </div>
-                {rowFeedback && (
-                  <p className={rowFeedback.type === "success" ? "admin-success admin-success--row" : "admin-error-text admin-error-text--row"}>
-                    {rowFeedback.text}
-                  </p>
-                )}
-                {!rowFeedback && emp.shiftId && shiftById[emp.shiftId] && (
-                  <p className="admin-assigned-current">
-                    Currently: {shiftById[emp.shiftId].name} ({shiftById[emp.shiftId].startTime}–{shiftById[emp.shiftId].endTime})
-                  </p>
+                  <ChevronDown size={16} strokeWidth={2.25} className="admin-assigned-chevron" />
+                </button>
+
+                {isOpen && d && (
+                  <div className="admin-assigned-detail">
+                    <div className="admin-field">
+                      <label className="admin-label">Shift</label>
+                      <select
+                        className="admin-input admin-input--compact"
+                        value={d.shiftId ?? ""}
+                        onChange={(e) => setDraftShift(emp.userId, e.target.value)}
+                      >
+                        <option value="">Unassigned</option>
+                        {shifts.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name} ({s.startTime}–{s.endTime})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="admin-field admin-field--tight">
+                      <label className="admin-label">On duty</label>
+                      <div className="admin-chip-row">
+                        {SHIFT_DAY_OPTIONS.map((day) => (
+                          <button
+                            key={day.value}
+                            type="button"
+                            className={`admin-chip ${d.daysOfWeek?.includes(day.value) ? "admin-chip--active" : ""}`}
+                            onClick={() => toggleDraftDay(emp.userId, day.value)}
+                          >
+                            {day.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {feedback && (
+                      <p className={feedback.type === "success" ? "admin-success" : "admin-error-text"}>
+                        {feedback.text}
+                      </p>
+                    )}
+
+                    <button
+                      className="admin-btn admin-btn--primary admin-btn--compact-full"
+                      disabled={!canUpdate}
+                      onClick={() => handleUpdate(emp)}
+                    >
+                      {isSaving ? "Updating…" : "Update"}
+                    </button>
+                  </div>
                 )}
               </div>
             );
@@ -525,171 +992,261 @@ function ShiftAssignedTab({ employees, loading, onUpdated }) {
   );
 }
 
-/* ── Tab 3: Overrides — weekly off (standing pattern) or a shift override across a date range ── */
-function OverrideTab({ employees, loading }) {
-  const [mode, setMode] = useState("weekOff"); // "weekOff" | "shiftRange"
+/* ── Tab 3: Weekly off — a standing weekly pattern per employee. One
+   single section handles both first-time assignment and editing an
+   existing pattern: expand an employee, set the days they're off, and
+   the button switches between "Assign" and "Update" — calling
+   AdminController.AssignWeeklyOff or AdminController.UpdateWeeklyOff
+   depending on whether GetWeeklyOff already returned a pattern for them.
+   This mirrors the Assign/Update split the backend enforces (Assign
+   declines to overwrite, Update 404s with nothing to update) without
+   needing two separate tabs the way shifts do. ── */
+function WeeklyOffTab({ employees, loading, companyId, officeId, adminUserId }) {
+  // weekOffMap: Map<userId, weekOffDays[]> for every employee GetWeeklyOff
+  // returned as currently having a pattern. Employees not in this map
+  // simply have no weekly off set yet.
+  const [weekOffMap, setWeekOffMap] = useState(new Map());
+  const [mapLoading, setMapLoading] = useState(true);
+  const [mapError, setMapError] = useState("");
+
+  const [query, setQuery] = useState("");
+  const [expandedId, setExpandedId] = useState(null);
+
+  // hasExisting[userId] = whether GetWeeklyOff returned a pattern for this
+  // employee (drives Assign vs Update). draft[userId] = the days currently
+  // being edited in the panel.
+  const [hasExisting, setHasExisting] = useState({});
+  const [draft, setDraft] = useState({});
+
+  const [savingId, setSavingId] = useState(null);
+  const [rowFeedback, setRowFeedback] = useState({});
+
+  useEffect(() => {
+    let cancelled = false;
+    setMapLoading(true);
+    setMapError("");
+    getWeeklyOff(officeId)
+      .then((map) => {
+        if (cancelled) return;
+        setWeekOffMap(map);
+        // Seed hasExisting/draft for every employee up front, from
+        // whatever GetWeeklyOff returned (or "no pattern" if absent).
+        const nextExisting = {};
+        const nextDraft = {};
+        employees.forEach((emp) => {
+          nextExisting[emp.userId] = map.has(emp.userId);
+          nextDraft[emp.userId] = map.get(emp.userId) || [];
+        });
+        setHasExisting(nextExisting);
+        setDraft(nextDraft);
+      })
+      .catch((err) => {
+        if (!cancelled) setMapError(err.message || "Could not load weekly off data.");
+      })
+      .finally(() => {
+        if (!cancelled) setMapLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [officeId, employees]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return employees;
+    return employees.filter(
+      (e) => e.userName?.toLowerCase().includes(q) || e.contactNumber?.toLowerCase().includes(q)
+    );
+  }, [employees, query]);
+
+  const handleRowClick = (emp) => {
+    setExpandedId((prev) => (prev === emp.userId ? null : emp.userId));
+  };
+
+  const toggleDraftDay = (userId, day) => {
+    setDraft((prev) => {
+      const current = prev[userId] || [];
+      const next = current.includes(day) ? current.filter((d) => d !== day) : [...current, day];
+      return { ...prev, [userId]: next };
+    });
+  };
+
+  const sameDays = (a = [], b = []) => a.length === b.length && [...a].sort().join(",") === [...b].sort().join(",");
+
+  const isDirty = (userId) => !sameDays(weekOffMap.get(userId) || [], draft[userId] || []);
+
+  // Calls AssignWeeklyOff for employees GetWeeklyOff never returned, or
+  // UpdateWeeklyOff for employees who already have a pattern — same
+  // atomic-replace behavior UpdateEmpShift uses, just for weekly off rows.
+  const handleSave = async (emp) => {
+    const days = draft[emp.userId] || [];
+    if (!days.length) return;
+
+    setSavingId(emp.userId);
+    setRowFeedback((prev) => ({ ...prev, [emp.userId]: null }));
+
+    try {
+      let message;
+      if (hasExisting[emp.userId]) {
+        const result = await updateWeeklyOff({
+          adminUserId,
+          employeeUserId: emp.userId,
+          companyId,
+          weekOffDays: days
+        });
+        message = result.message;
+      } else {
+        const result = await assignWeeklyOff({
+          adminUserId,
+          employeeUserId: emp.userId,
+          companyId,
+          weekOffDays: days
+        });
+        message = result.message;
+        // Turns out this employee already had a pattern (e.g. set in
+        // another session) — flip the row over to Update instead of
+        // leaving it stuck retrying Assign, but don't claim it saved.
+        if (result.alreadyAssigned) {
+          setHasExisting((prev) => ({ ...prev, [emp.userId]: true }));
+          setRowFeedback((prev) => ({ ...prev, [emp.userId]: { type: "error", text: message } }));
+          return;
+        }
+      }
+
+      setWeekOffMap((prev) => {
+        const next = new Map(prev);
+        next.set(emp.userId, days);
+        return next;
+      });
+      setHasExisting((prev) => ({ ...prev, [emp.userId]: true }));
+      setRowFeedback((prev) => ({ ...prev, [emp.userId]: { type: "success", text: message } }));
+    } catch (err) {
+      setRowFeedback((prev) => ({
+        ...prev,
+        [emp.userId]: { type: "error", text: err.message || "Could not save weekly off." }
+      }));
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  if (loading || mapLoading) {
+    return (
+      <div className="admin-card">
+        <h4 className="admin-section-title">Weekly off</h4>
+        <p className="admin-muted">Loading…</p>
+      </div>
+    );
+  }
 
   return (
     <div className="admin-card">
-      <div className="admin-segmented">
-        <button
-          className={`admin-segment ${mode === "weekOff" ? "admin-segment--active" : ""}`}
-          onClick={() => setMode("weekOff")}
-        >
-          Weekly off
-        </button>
-        <button
-          className={`admin-segment ${mode === "shiftRange" ? "admin-segment--active" : ""}`}
-          onClick={() => setMode("shiftRange")}
-        >
-          Shift override
-        </button>
+      <h4 className="admin-section-title">Weekly off</h4>
+      <p className="admin-copy-sm">
+        Tap an employee to set the days they're off every week — this repeats automatically.
+      </p>
+
+      {mapError && <p className="admin-error-text">{mapError}</p>}
+
+      <div className="admin-field">
+        <input
+          className="admin-input"
+          type="text"
+          placeholder="Search by name or number…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
       </div>
 
-      {mode === "weekOff" ? (
-        <WeeklyOffForm employees={employees} loading={loading} />
+      {!filtered.length ? (
+        <p className="admin-muted">No employees found.</p>
       ) : (
-        <ShiftRangeOverrideForm employees={employees} loading={loading} />
+        <div className="admin-assigned-list">
+          {filtered.map((emp) => {
+            const isOpen = expandedId === emp.userId;
+            const currentDays = weekOffMap.get(emp.userId) || [];
+            const days = draft[emp.userId] || [];
+            const isExisting = hasExisting[emp.userId];
+            const dirty = isDirty(emp.userId);
+            const isSaving = savingId === emp.userId;
+            const feedback = rowFeedback[emp.userId];
+            // For a brand-new pattern any non-empty selection is worth
+            // submitting; for an existing one it also has to have
+            // actually changed — same "don't call the API for nothing"
+            // guard the shift tabs use.
+            const canSave = days.length > 0 && !isSaving && (!isExisting || dirty);
+
+            return (
+              <div key={emp.userId} className={`admin-assigned-row ${isOpen ? "admin-assigned-row--open" : ""}`}>
+                <button
+                  type="button"
+                  className="admin-assigned-summary"
+                  aria-expanded={isOpen}
+                  onClick={() => handleRowClick(emp)}
+                >
+                  <span className="admin-picker-avatar">{(emp.userName || "?").charAt(0)}</span>
+                  <div className="admin-assigned-summary-text">
+                    <div className="admin-picker-name">{emp.userName}</div>
+                    <div className="admin-assigned-contact">
+                      {currentDays.length
+                        ? currentDays
+                            .slice()
+                            .sort((a, b) => a - b)
+                            .map((d) => SHIFT_DAY_OPTIONS.find((o) => o.value === d)?.label || d)
+                            .join(", ")
+                        : "No weekly off set"}
+                    </div>
+                  </div>
+                  <ChevronDown size={16} strokeWidth={2.25} className="admin-assigned-chevron" />
+                </button>
+
+                {isOpen && (
+                  <div className="admin-assigned-detail">
+                    <div className="admin-field admin-field--tight">
+                      <label className="admin-label">Off every week on</label>
+                      <div className="admin-chip-row">
+                        {SHIFT_DAY_OPTIONS.map((day) => (
+                          <button
+                            key={day.value}
+                            type="button"
+                            className={`admin-chip ${days.includes(day.value) ? "admin-chip--active" : ""}`}
+                            onClick={() => toggleDraftDay(emp.userId, day.value)}
+                          >
+                            {day.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {feedback && (
+                      <p className={feedback.type === "success" ? "admin-success" : "admin-error-text"}>
+                        {feedback.text}
+                      </p>
+                    )}
+
+                    <button
+                      className="admin-btn admin-btn--primary admin-btn--compact-full"
+                      disabled={!canSave}
+                      onClick={() => handleSave(emp)}
+                    >
+                      {isSaving ? "Saving…" : isExisting ? "Update" : "Assign"}
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       )}
     </div>
   );
 }
 
-function WeeklyOffForm({ employees, loading }) {
-  const [selectedIds, setSelectedIds] = useState([]);
-  const [weeklyOffDays, setWeeklyOffDays] = useState([]);
-  const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState(null);
-
-  const toggleDay = (day) => {
-    setWeeklyOffDays((prev) => (prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]));
-  };
-
-  const canSubmit = selectedIds.length === 1 && weeklyOffDays.length > 0 && !submitting;
-
-  const handleSubmit = async () => {
-    setSubmitting(true);
-    setFeedback(null);
-    try {
-      await mockSetWeeklyOff({ userId: selectedIds[0], weeklyOffDays });
-      setFeedback({ type: "success", text: "Weekly off updated." });
-    } catch (err) {
-      setFeedback({ type: "error", text: err.message || "Could not update weekly off." });
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <>
-      <p className="admin-copy-sm">Set the days this employee is off every week — this repeats automatically.</p>
-
-      <div className="admin-field">
-        <label className="admin-label">Employee</label>
-        <EmployeePicker employees={employees} loading={loading} selected={selectedIds} onChange={setSelectedIds} multi={false} />
-      </div>
-
-      <div className="admin-field">
-        <label className="admin-label">Off every week on</label>
-        <div className="admin-chip-row">
-          {WEEKDAYS.map((d) => (
-            <button
-              key={d.value}
-              type="button"
-              className={`admin-chip ${weeklyOffDays.includes(d.value) ? "admin-chip--active" : ""}`}
-              onClick={() => toggleDay(d.value)}
-            >
-              {d.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {feedback && (
-        <p className={feedback.type === "success" ? "admin-success" : "admin-error-text"}>{feedback.text}</p>
-      )}
-
-      <button className="admin-btn admin-btn--primary" disabled={!canSubmit} onClick={handleSubmit}>
-        {submitting ? "Saving…" : "Save weekly off"}
-      </button>
-    </>
-  );
-}
-
-function ShiftRangeOverrideForm({ employees, loading }) {
-  const [shifts, setShifts] = useState([]);
-  const [selectedIds, setSelectedIds] = useState([]);
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [shiftId, setShiftId] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState(null);
-
-  useEffect(() => {
-    mockGetShifts()
-      .then((data) => setShifts(Array.isArray(data) ? data : []))
-      .catch(() => setShifts([]));
-  }, []);
-
-  const canSubmit = selectedIds.length === 1 && fromDate && toDate && shiftId && !submitting;
-
-  const handleSubmit = async () => {
-    setSubmitting(true);
-    setFeedback(null);
-    try {
-      await mockOverrideShiftRange({ userId: selectedIds[0], fromDate, toDate, shiftId: Number(shiftId) });
-      setFeedback({ type: "success", text: "Shift override saved." });
-    } catch (err) {
-      setFeedback({ type: "error", text: err.message || "Could not save override." });
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <>
-      <p className="admin-copy-sm">Put this employee on a different shift for a stretch of dates.</p>
-
-      <div className="admin-field">
-        <label className="admin-label">Employee</label>
-        <EmployeePicker employees={employees} loading={loading} selected={selectedIds} onChange={setSelectedIds} multi={false} />
-      </div>
-
-      <div className="admin-field admin-field-row">
-        <div>
-          <label className="admin-label">From</label>
-          <input className="admin-input" type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
-        </div>
-        <div>
-          <label className="admin-label">To</label>
-          <input className="admin-input" type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
-        </div>
-      </div>
-
-      <div className="admin-field">
-        <label className="admin-label">Shift for this range</label>
-        <select className="admin-input" value={shiftId} onChange={(e) => setShiftId(e.target.value)}>
-          <option value="">Select a shift…</option>
-          {shifts.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name} ({s.startTime}–{s.endTime})
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {feedback && (
-        <p className={feedback.type === "success" ? "admin-success" : "admin-error-text"}>{feedback.text}</p>
-      )}
-
-      <button className="admin-btn admin-btn--primary" disabled={!canSubmit} onClick={handleSubmit}>
-        {submitting ? "Saving…" : "Save override"}
-      </button>
-    </>
-  );
-}
-
-/* ── Tab 4: Attendance tracking — pick an employee + range, see their log ── */
+/* ── Tab 4: Attendance tracking — pick an employee + range, see their log
+   in the same date / punch-in / punch-out table shape as EmployeeHome,
+   including the late-login / early-logout / GPS badges the backend now
+   returns. Wired to AttendanceController.GetAttendanceRange. ── */
 function AttendanceTab({ employees, loading }) {
   const [selectedIds, setSelectedIds] = useState([]);
   const [fromDate, setFromDate] = useState("");
@@ -697,6 +1254,7 @@ function AttendanceTab({ employees, loading }) {
   const [logs, setLogs] = useState([]);
   const [fetching, setFetching] = useState(false);
   const [error, setError] = useState("");
+  const [hasSearched, setHasSearched] = useState(false);
 
   const canFetch = selectedIds.length === 1 && !fetching;
 
@@ -704,8 +1262,9 @@ function AttendanceTab({ employees, loading }) {
     setFetching(true);
     setError("");
     try {
-      const data = await mockGetAttendance({ userId: selectedIds[0], fromDate, toDate });
-      setLogs(Array.isArray(data) ? data : []);
+      const data = await getAttendanceRange({ userId: selectedIds[0], fromDate, toDate });
+      setLogs(data);
+      setHasSearched(true);
     } catch (err) {
       setError(err.message || "Could not load attendance.");
     } finally {
@@ -716,7 +1275,7 @@ function AttendanceTab({ employees, loading }) {
   return (
     <div className="admin-card">
       <h4 className="admin-section-title">Track attendance</h4>
-      <p className="admin-copy-sm">Pick an employee and a date range to see their clock-in history.</p>
+      <p className="admin-copy-sm">Pick an employee and, optionally, a date range to see their clock-in history.</p>
 
       <div className="admin-field">
         <label className="admin-label">Employee</label>
@@ -741,24 +1300,42 @@ function AttendanceTab({ employees, loading }) {
       {error && <p className="admin-error-text">{error}</p>}
 
       {logs.length > 0 && (
-        <div className="admin-log-list">
-          {logs.map((log) => (
-            <div key={log.id} className="admin-log-row">
-              <div className="admin-log-date">{formatDate(log.loginDateTime)}</div>
-              <div className="admin-log-times">
-                <span>In: {formatTime(log.loginDateTime)}</span>
-                <span>Out: {log.logoutDateTime ? formatTime(log.logoutDateTime) : "Still clocked in"}</span>
-              </div>
-              <div className={`admin-log-badge ${log.gpsVerified ? "admin-log-badge--ok" : "admin-log-badge--warn"}`}>
-                {log.gpsVerified ? "GPS verified" : "Not verified"}
-              </div>
-            </div>
-          ))}
+        <div className="admin-table-wrap">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Punch in</th>
+                <th>Punch out</th>
+                <th>GPS</th>
+              </tr>
+            </thead>
+            <tbody>
+              {logs.map((log) => (
+                <tr key={log.id}>
+                  <td>{formatDate(log.loginDateTime)}</td>
+                  <td>
+                    {formatTime(log.loginDateTime)}
+                    {log.lateLogin && <span className="admin-table-badge admin-table-badge--late">Late</span>}
+                  </td>
+                  <td>
+                    {log.logoutDateTime ? formatTime(log.logoutDateTime) : "Still clocked in"}
+                    {log.earlyLogout && <span className="admin-table-badge admin-table-badge--early">Early</span>}
+                  </td>
+                  <td>
+                    <span className={`admin-log-badge ${log.gpsVerified ? "admin-log-badge--ok" : "admin-log-badge--warn"}`}>
+                      {log.gpsVerified ? "Verified" : "Not verified"}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
 
-      {!fetching && logs.length === 0 && selectedIds.length === 1 && !error && (
-        <p className="admin-muted">No attendance records for this range yet.</p>
+      {!fetching && hasSearched && logs.length === 0 && !error && (
+        <p className="admin-muted">No attendance records for this range.</p>
       )}
     </div>
   );
@@ -1066,15 +1643,40 @@ const ADMIN_STYLES = `
 .admin-assigned-row {
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 13px;
   background: var(--surface-raised);
+  overflow: hidden;
+  transition: border-color 0.15s ease;
 }
-.admin-assigned-info { display: flex; align-items: center; gap: 11px; margin-bottom: 12px; }
+.admin-assigned-row--open { border-color: rgba(240, 166, 61, 0.35); }
+.admin-assigned-summary {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 13px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.admin-assigned-summary-text { flex: 1; min-width: 0; }
 .admin-assigned-contact { font-size: 0.8em; color: var(--text-muted); font-family: var(--font-mono); margin-top: 2px; }
-.admin-assigned-controls { display: flex; gap: 8px; align-items: center; }
-.admin-assigned-controls .admin-input--compact { flex: 1; }
-.admin-assigned-current { margin: 8px 0 0; font-size: 0.78em; color: var(--text-muted); }
-.admin-success--row, .admin-error-text--row { margin: 8px 0 0; padding: 7px 10px; font-size: 0.8em; }
+.admin-assigned-chevron {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: transform 0.18s ease, color 0.18s ease;
+}
+.admin-assigned-row--open .admin-assigned-chevron { transform: rotate(180deg); color: var(--amber); }
+.admin-assigned-detail {
+  padding: 4px 13px 16px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+.admin-field--tight { margin-bottom: 16px; }
+.admin-btn--compact-full { padding: 11px; font-size: 0.88em; }
+.admin-success--row, .admin-error-text--row { margin: 0 0 12px; padding: 7px 10px; font-size: 0.8em; }
 
 .admin-chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .admin-chip {
@@ -1156,6 +1758,56 @@ const ADMIN_STYLES = `
   border-radius: 10px;
 }
 .admin-error p { color: var(--red); margin: 0; }
+
+.admin-table-wrap {
+  margin-top: 16px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-raised);
+}
+.admin-table {
+  width: 100%;
+  min-width: 460px;
+  border-collapse: collapse;
+  font-size: 0.85em;
+}
+.admin-table th, .admin-table td {
+  padding: 10px 13px;
+  text-align: left;
+  white-space: nowrap;
+}
+.admin-table thead th {
+  font-size: 0.72em;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+}
+.admin-table tbody tr:not(:last-child) td { border-bottom: 1px solid var(--border); }
+.admin-table tbody tr:hover { background: rgba(255,255,255,0.03); }
+.admin-table-badge {
+  display: inline-block;
+  font-size: 0.68em;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.admin-table-badge--late {
+  color: var(--amber);
+  background: var(--amber-dim);
+  border: 1px solid rgba(240, 166, 61, 0.35);
+}
+.admin-table-badge--early {
+  color: var(--red);
+  background: var(--red-dim);
+  border: 1px solid rgba(240, 97, 92, 0.3);
+}
 
 .admin-log-list { margin-top: 16px; display: flex; flex-direction: column; gap: 9px; }
 .admin-log-row {
