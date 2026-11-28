@@ -123,13 +123,14 @@ export function TaskSelect({ tasks, value, onChange, noneLabel = "No task (not t
   );
 }
 
-// value: "" = every task, "none" = leads without a task, otherwise a task id
-export function TaskFilter({ tasks, value, onChange }) {
+// value: "" = every task, "any" = only leads that have a task, "none" = leads without a task, otherwise a task id
+export function TaskFilter({ tasks, value, onChange, allowAny = false, allowNone = true }) {
   if (!tasks.length) return null;
   return (
     <select className="lds-input" style={{ marginBottom: 10 }} value={value} onChange={(e) => onChange(e.target.value)}>
       <option value="">All tasks</option>
-      <option value="none">No task (not tracked)</option>
+      {allowAny && <option value="any">Only task leads</option>}
+      {allowNone && <option value="none">No task (not tracked)</option>}
       {tasks.map((t) => (
         <option key={t.taskId} value={t.taskId}>{t.name}</option>
       ))}
@@ -137,8 +138,9 @@ export function TaskFilter({ tasks, value, onChange }) {
   );
 }
 export const taskParams = (v) => ({
-  taskId: v && v !== "none" ? Number(v) : undefined,
+  taskId: v && v !== "none" && v !== "any" ? Number(v) : undefined,
   untracked: v === "none" ? true : undefined,
+  hasTask: v === "any" ? true : undefined,
 });
 
 // closed = done (green), inProgress = being worked (blue), the rest of the bar = still waiting in All leads

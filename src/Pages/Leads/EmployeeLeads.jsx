@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Inbox, MoreVertical, Plus, UserCheck, Users } from "lucide-react";
+import { ArrowLeft, Inbox, ListChecks, MoreVertical, Plus, UserCheck, Users } from "lucide-react";
 import { groupApi, errMsg } from "./leadsApi";
 import { LEAD_STYLES, Sheet, useReturnFromCall } from "./LeadUi";
 import { PoolTab, LeadsTab, CustomersTab, AddLeadForm } from "./LeadLists";
@@ -13,6 +13,7 @@ const GROUP_KEY = "punchin_lead_group";
 const NAV = [
   { id: "all", label: "All leads", Icon: Inbox },
   { id: "mine", label: "My leads", Icon: UserCheck },
+  { id: "task", label: "Task leads", Icon: ListChecks },
   { id: "team", label: "Team", Icon: Users },
 ];
 
@@ -23,12 +24,12 @@ const MENU_PAGES = [
   { id: "group", label: "Group" },
 ];
 
-const TITLES = { all: "All leads", mine: "My leads", team: "Team", customers: "Customers", monitor: "Monitor", group: "Group" };
+const TITLES = { all: "All leads", mine: "My leads", task: "Task leads", team: "Team", customers: "Customers", monitor: "Monitor", group: "Group" };
 
 /**
  * Leads area of the employee app, laid out like WhatsApp:
  *   - top bar: group name + three-dots menu (Customers, Monitor, Group, switch group, new group)
- *   - bottom bar: All leads / My leads / Team
+ *   - bottom bar: All leads / My leads (regular) / Task leads (claimed leads that carry a task) / Team
  *   - floating + button: add a lead
  * Everything lives inside a GROUP.
  * Props: user = the cached login profile (needs userId + companyId).
@@ -237,6 +238,7 @@ export default function EmployeeLeads({ user }) {
                 <div key={`${groupId}-${refresh}`}>
                   {tab === "all" && <PoolTab ctx={ctx} members={members} isManager={isManager} onOpen={setOpenLeadId} />}
                   {tab === "mine" && <LeadsTab ctx={ctx} mode="mine" members={members} onOpen={setOpenLeadId} onCall={onCall} />}
+                  {tab === "task" && <LeadsTab ctx={ctx} mode="task" members={members} onOpen={setOpenLeadId} onCall={onCall} />}
                   {tab === "team" && (
                     <LeadsTab
                       ctx={ctx}
