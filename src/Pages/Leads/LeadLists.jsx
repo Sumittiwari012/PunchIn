@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { leadApi, errMsg } from "./leadsApi";
-import { Feedback, LeadRow, Pager, SearchBox, TaskFilter, TaskSelect, inr, taskParams, useDebounced, useFetch, useTasks } from "./LeadUi";
+import { Feedback, LeadRow, Pager, SearchBox, TaskFilter, inr, taskParams, useDebounced, useFetch, useTasks } from "./LeadUi";
 
 const PAGE = 20;
 
@@ -10,8 +10,6 @@ export function AddLeadForm({ ctx, onDone, onCancel }) {
   const [busy, setBusy] = useState(false);
   const [fb, setFb] = useState(null);
   const [dupId, setDupId] = useState(null); // existing closed customer that can be re-queued
-  const tasks = useTasks(ctx);
-  const [taskId, setTaskId] = useState("");
   const set = (k) => (e) => setF((s) => ({ ...s, [k]: e.target.value }));
   const hasPurchase = f.amount !== "";
 
@@ -28,7 +26,6 @@ export function AddLeadForm({ ctx, onDone, onCancel }) {
         purchaseDate: hasPurchase && f.date ? f.date : null,
         reference: hasPurchase && f.reference.trim() ? f.reference.trim() : null,
         note: f.note.trim() || null,
-        taskId: taskId ? Number(taskId) : null,
       });
       onDone("Lead added to All leads.");
     } catch (e) {
@@ -43,7 +40,7 @@ export function AddLeadForm({ ctx, onDone, onCancel }) {
   const requeue = async () => {
     setBusy(true);
     try {
-      const r = await leadApi.post("RequeueCustomers", { ...ctx, customerIds: [dupId], taskId: taskId ? Number(taskId) : undefined });
+      const r = await leadApi.post("RequeueCustomers", { ...ctx, customerIds: [dupId] });
       if (r.addedToPool > 0) onDone("Added back to All leads.");
       else setFb({ type: "error", text: "Could not re-queue (not allowed, or the customer already has an open lead)." });
     } catch (e) {
@@ -62,7 +59,6 @@ export function AddLeadForm({ ctx, onDone, onCancel }) {
       <input className="lds-input" inputMode="tel" maxLength={15} placeholder="10-digit number" value={f.phone} onChange={set("phone")} autoFocus />
       <label className="lds-label">Name (optional)</label>
       <input className="lds-input" maxLength={200} value={f.name} onChange={set("name")} />
-      <TaskSelect tasks={tasks} value={taskId} onChange={setTaskId} />
       <label className="lds-label">Purchase amount (optional)</label>
       <input className="lds-input" type="number" min="0" inputMode="decimal" value={f.amount} onChange={set("amount")} />
       {hasPurchase && (
@@ -148,7 +144,7 @@ export function PoolTab({ ctx, members, isManager, onOpen, onlyTasks = false }) 
   return (
     <div>
       <SearchBox value={search} onChange={setSearch} />
-      <TaskFilter tasks={tasks} value={taskF} onChange={setTaskF} allowAny={!onlyTasks} allowNone={!onlyTasks} />
+      {onlyTasks && <TaskFilter tasks={tasks} value={taskF} onChange={setTaskF} />}
       <Feedback f={fb} />
       {error && <p className="lds-error">{error}</p>}
 
