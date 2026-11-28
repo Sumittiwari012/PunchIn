@@ -251,7 +251,22 @@ export default function EmployeeLeads({ user }) {
                   {tab === "customers" && <CustomersTab ctx={ctx} />}
                   {tab === "monitor" && <LeadMonitoring ctx={ctx} onViewPerson={viewPerson} />}
                   {tab === "group" && group && (
-                    <GroupTab ctx={ctx} user={user} group={group} isManager={isManager} onChanged={afterGroupChange} />
+                    <GroupTab
+                      ctx={ctx}
+                      user={user}
+                      group={group}
+                      isManager={isManager}
+                      onChanged={afterGroupChange}
+                      onDeleted={() => {
+                        localStorage.removeItem(GROUP_KEY);
+                        setGroup(null);
+                        setGroupId(null);
+                        setTeamHandler(null);
+                        setTab("all");
+                        showToast("Group deleted.");
+                        loadGroups();
+                      }}
+                    />
                   )}
                 </div>
               )}
