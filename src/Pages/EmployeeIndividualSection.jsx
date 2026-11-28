@@ -1,321 +1,287 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Inbox, MoreVertical, Plus, UserCheck, Users } from "lucide-react";
-import { groupApi, errMsg } from "./leadsApi";
-import { LEAD_STYLES, Sheet, useReturnFromCall } from "./LeadUi";
-import { PoolTab, LeadsTab, CustomersTab, AddLeadForm } from "./LeadLists";
-import LeadDetail from "./LeadDetail";
-import LeadMonitoring from "./LeadMonitoring";
-import { GroupTab, CreateGroupForm } from "./LeadGroupManage";
+import React, { useState } from "react";
+import PhoneOtpLogin from "./PhoneOtpLogin";
+import EmployeeHome from "./EmployeeHome";
+import EmployeeProfile from "./EmployeeProfile";
+import EmployeeAdmin from "./EmployeeAdmin";
+import EmployeeLeads from "./Leads/EmployeeLeads";
 
-const GROUP_KEY = "punchin_lead_group";
+const STORAGE_KEY = "punchin_employee_session";
 
-// Bottom bar: the three things used all day
-const NAV = [
-  { id: "all", label: "All leads", Icon: Inbox },
-  { id: "mine", label: "My leads", Icon: UserCheck },
-  { id: "team", label: "Team", Icon: Users },
-];
+function loadSession() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
 
-// Everything else lives in the three-dots menu
-const MENU_PAGES = [
-  { id: "customers", label: "Customers" },
-  { id: "monitor", label: "Monitor" },
-  { id: "group", label: "Group" },
-];
-
-const TITLES = { all: "All leads", mine: "My leads", team: "Team", customers: "Customers", monitor: "Monitor", group: "Group" };
+function initials(name = "") {
+  return (
+    name
+      .split(" ")
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((n) => n[0]?.toUpperCase())
+      .join("") || "?"
+  );
+}
 
 /**
- * Leads area of the employee app, laid out like WhatsApp:
- *   - top bar: group name + three-dots menu (Customers, Monitor, Group, switch group, new group)
- *   - bottom bar: All leads / My leads / Team
- *   - floating + button: add a lead
- * Everything lives inside a GROUP.
- * Props: user = the cached login profile (needs userId + companyId).
+ * Employee-facing mobile shell. Flow:
+ *   1. PhoneOtpLogin — mobile number, then a WhatsApp OTP — until VerifyOtp
+ *      returns the employee's full profile (name, office, user type, isAdmin).
+ *      IMPORTANT: onAuthenticated={handleAuthenticated} below is what
+ *      PhoneOtpLogin calls once VerifyOtp succeeds. If you ever see
+ *      "onAuthenticated is not a function", this line — and only this
+ *      line — is the place to check first.
+ *   2. Once authenticated: a hamburger drawer with Home (punch in/out +
+ *      history), Profile, and — only for admins — an extra Admin entry.
+ *
+ * Session is cached in localStorage so a refresh doesn't force re-auth.
  */
-export default function EmployeeLeads({ user }) {
-  const [groups, setGroups] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [groupId, setGroupId] = useState(() => Number(localStorage.getItem(GROUP_KEY)) || null);
-  const [group, setGroup] = useState(null); // GetGroup result: members, shareAllLeads…
-  const [tab, setTab] = useState("all");
-  const [creating, setCreating] = useState(false);
+export default function EmployeeIndividualSection() {
+  const [user, setUser] = useState(loadSession);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const [toast, setToast] = useState(null);
-  const [openLeadId, setOpenLeadId] = useState(null);
-  const [teamHandler, setTeamHandler] = useState(null);
-  const [callLeadId, setCallLeadId] = useState(null);
-  const [refresh, setRefresh] = useState(0);
-  const toastTimer = useRef(null);
+  const [view, setView] = useState("home"); // 'home' | 'profile' | 'leads' | 'admin'
 
-  const base = useMemo(() => ({ companyId: user.companyId, userId: user.userId }), [user.companyId, user.userId]);
-  const ctx = useMemo(() => ({ ...base, groupId }), [base, groupId]);
-
-  const showToast = (text, type = "success") => {
-    setToast({ text, type });
-    clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(null), 3500);
-  };
-  useEffect(() => () => clearTimeout(toastTimer.current), []);
-
-  const loadGroups = useCallback(
-    async (preferId) => {
-      try {
-        setError("");
-        const data = await groupApi.get("GetMyGroups", base);
-        setGroups(data);
-        setGroupId((cur) => {
-          const want = preferId ?? cur;
-          return data.some((g) => g.groupId === want) ? want : data[0]?.groupId ?? null;
-        });
-      } catch (e) {
-        setError(errMsg(e, "Unable to load groups."));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [base]
-  );
-
-  useEffect(() => {
-    loadGroups();
-  }, [loadGroups]);
-
-  const loadGroup = useCallback(async () => {
-    if (!groupId) return setGroup(null);
-    try {
-      setGroup(await groupApi.get("GetGroup", { ...base, groupId }));
-    } catch {
-      setGroup(null);
-    }
-  }, [base, groupId]);
-
-  useEffect(() => {
-    if (groupId) localStorage.setItem(GROUP_KEY, String(groupId));
-    loadGroup();
-  }, [groupId, loadGroup]);
-
-  const current = groups.find((g) => g.groupId === groupId);
-  const isManager = !!current?.isManager;
-  const members = group?.members || [];
-
-  // Call tapped on a list row: when the user returns from the dialer, open that lead and ask how it went
-  const startCall = useReturnFromCall((leadId) => {
-    setCallLeadId(leadId);
-    setOpenLeadId(leadId);
-  });
-  const onCall = (item) => {
-    if (item.leadId && item.status === "InProgress") startCall(item.leadId);
+  const handleAuthenticated = (profile) => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+    setUser(profile);
+    setView("home");
   };
 
-  const afterGroupChange = () => {
-    loadGroup();
-    loadGroups();
-  };
-
-  const viewPerson = (id) => {
-    setTeamHandler(id);
-    setTab("team");
-  };
-
-  const goNav = (id) => {
-    setCreating(false);
-    setTab(id);
-  };
-  const openPage = (id) => {
+  const handleLogout = () => {
+    localStorage.removeItem(STORAGE_KEY);
+    setUser(null);
     setMenuOpen(false);
-    setCreating(false);
-    setTab(id);
-  };
-  const switchGroup = (id) => {
-    setMenuOpen(false);
-    setCreating(false);
-    setGroupId(id);
-    setTab("all");
-    setTeamHandler(null);
-  };
-  const newGroup = () => {
-    setMenuOpen(false);
-    setCreating(true);
+    setView("home");
   };
 
-  const onMenuPage = MENU_PAGES.some((p) => p.id === tab);
-  const showBack = creating || onMenuPage;
-  const goBack = () => (creating ? setCreating(false) : setTab("all"));
-  const showFab = !loading && !!groupId && !creating && tab !== "monitor" && tab !== "group";
+  const goTo = (v) => {
+    setView(v);
+    setMenuOpen(false);
+  };
+
+  if (!user) {
+    return <PhoneOtpLogin onAuthenticated={handleAuthenticated} />;
+  }
 
   return (
-    <div className="lds-view">
-      <style>{LEAD_STYLES}</style>
+    <div className="emp-shell">
+      <style>{`
+        * { box-sizing: border-box; margin: 0; padding: 0; }
 
-      <div className="lds-frame">
-        {/* ── top bar ── */}
-        <div className={`lds-header ${showBack ? "lds-header--back" : ""}`}>
-          {showBack && (
-            <button className="lds-icon-btn" onClick={goBack} aria-label="Back">
-              <ArrowLeft size={22} />
-            </button>
-          )}
-          <div className="lds-header-title">
-            <b>{current?.name || "Leads"}</b>
-            <span>{creating ? "New group" : TITLES[tab]}</span>
-          </div>
-          <button className="lds-icon-btn" onClick={() => setMenuOpen((v) => !v)} aria-label="More options">
-            <MoreVertical size={22} />
-          </button>
+        .emp-shell {
+          min-height: 100vh;
+          background-color: #0f172a;
+          color: #f8fafc;
+          font-family: system-ui, -apple-system, sans-serif;
+        }
 
-          {menuOpen && (
-            <>
-              <div className="lds-menu-backdrop" onClick={() => setMenuOpen(false)} />
-              <div className="lds-menu">
-                {groupId &&
-                  MENU_PAGES.map((p) => (
-                    <button key={p.id} className="lds-menu-item" onClick={() => openPage(p.id)}>
-                      {p.label}
-                    </button>
-                  ))}
-                {groups.length > 0 && (
-                  <>
-                    <div className="lds-menu-sep" />
-                    <div className="lds-menu-label">Switch group</div>
-                    {groups.map((g) => (
-                      <button
-                        key={g.groupId}
-                        className={`lds-menu-item ${g.groupId === groupId ? "lds-menu-item--active" : ""}`}
-                        onClick={() => switchGroup(g.groupId)}
-                      >
-                        <span>{g.name}</span>
-                        <span className="lds-row-time">{g.poolCount}</span>
-                      </button>
-                    ))}
-                  </>
-                )}
-                <div className="lds-menu-sep" />
-                <button className="lds-menu-item" onClick={newGroup}>
-                  New group
-                </button>
+        .emp-topbar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          padding: 14px 16px;
+          border-bottom: 1px solid #1e293b;
+          position: sticky;
+          top: 0;
+          background-color: #0f172a;
+          z-index: 20;
+        }
+
+        .hamburger-btn {
+          width: 36px;
+          height: 36px;
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+          align-items: center;
+          gap: 4px;
+          background: none;
+          border: none;
+          cursor: pointer;
+        }
+        .hamburger-btn span {
+          width: 18px;
+          height: 2px;
+          background-color: #cbd5e1;
+          border-radius: 2px;
+        }
+
+        .emp-brand {
+          font-size: 15px;
+          font-weight: 700;
+          letter-spacing: 0.02em;
+        }
+
+        .emp-avatar {
+          width: 32px;
+          height: 32px;
+          border-radius: 9999px;
+          background: linear-gradient(135deg, #4f46e5, #818cf8);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 12px;
+          font-weight: 700;
+          color: #fff;
+        }
+
+        .drawer-overlay {
+          position: fixed;
+          inset: 0;
+          background: rgba(2, 6, 23, 0.6);
+          z-index: 30;
+        }
+
+        .drawer {
+          position: fixed;
+          top: 0;
+          left: 0;
+          bottom: 0;
+          width: 78%;
+          max-width: 300px;
+          background-color: #111c34;
+          border-right: 1px solid #1e293b;
+          padding: 20px 16px;
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          animation: slideIn 0.18s ease-out;
+        }
+        @keyframes slideIn {
+          from { transform: translateX(-12px); opacity: 0; }
+          to { transform: translateX(0); opacity: 1; }
+        }
+
+        .drawer-user {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          padding: 8px 8px 18px;
+          border-bottom: 1px solid #1e293b;
+          margin-bottom: 12px;
+        }
+        .drawer-avatar {
+          width: 44px;
+          height: 44px;
+          border-radius: 9999px;
+          background: linear-gradient(135deg, #4f46e5, #818cf8);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 15px;
+          font-weight: 700;
+          color: #fff;
+          flex-shrink: 0;
+        }
+        .drawer-name { font-size: 14px; font-weight: 700; }
+        .drawer-sub { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+
+        .drawer-link {
+          text-align: left;
+          padding: 12px 10px;
+          background: none;
+          border: none;
+          border-radius: 8px;
+          color: #cbd5e1;
+          font-size: 14px;
+          font-weight: 500;
+          cursor: pointer;
+        }
+        .drawer-link:hover { background-color: rgba(79, 70, 229, 0.08); }
+        .drawer-link.active {
+          background-color: rgba(79, 70, 229, 0.15);
+          color: #a5b4fc;
+        }
+        .drawer-link.admin { color: #fca5a5; }
+        .drawer-link.admin.active { background-color: rgba(248, 113, 113, 0.12); color: #fca5a5; }
+        .drawer-link.logout {
+          margin-top: auto;
+          color: #94a3b8;
+          border-top: 1px solid #1e293b;
+          border-radius: 0;
+          padding-top: 16px;
+        }
+
+        .emp-body {
+          max-width: 480px;
+          margin: 0 auto;
+          padding: 16px;
+        }
+
+        .empty-state {
+          color: #64748b;
+          font-size: 14px;
+          padding: 24px 0;
+          text-align: center;
+        }
+
+        @media (min-width: 480px) {
+          .emp-body { padding: 24px; }
+        }
+      `}</style>
+
+      <header className="emp-topbar">
+        <button className="hamburger-btn" onClick={() => setMenuOpen(true)} aria-label="Open menu">
+          <span /><span /><span />
+        </button>
+        <div className="emp-brand">PunchIn</div>
+        <div className="emp-avatar">{initials(user.userName)}</div>
+      </header>
+
+      {menuOpen && (
+        <div className="drawer-overlay" onClick={() => setMenuOpen(false)}>
+          <nav className="drawer" onClick={(e) => e.stopPropagation()}>
+            <div className="drawer-user">
+              <div className="drawer-avatar">{initials(user.userName)}</div>
+              <div>
+                <div className="drawer-name">{user.userName}</div>
+                <div className="drawer-sub">{user.userTypeName}</div>
               </div>
-            </>
-          )}
-        </div>
+            </div>
 
-        {/* ── content ── */}
-        <div className="lds-scroll">
-          {loading ? (
-            <p className="lds-muted">Loading…</p>
-          ) : (
-            <>
-              {error && <p className="lds-error">{error}</p>}
-
-              {creating && (
-                <CreateGroupForm
-                  user={user}
-                  onCancel={() => setCreating(false)}
-                  onDone={(id) => {
-                    setCreating(false);
-                    setTab("all");
-                    loadGroups(id);
-                  }}
-                />
-              )}
-
-              {!creating && groups.length === 0 && !error && (
-                <div className="lds-card">
-                  <h4>No groups yet</h4>
-                  <p className="lds-copy">
-                    Leads live inside groups. Ask your manager to add you to one, or create a group yourself if you manage a team.
-                  </p>
-                  <button className="lds-btn lds-btn--primary" onClick={() => setCreating(true)}>
-                    Create a group
-                  </button>
-                </div>
-              )}
-
-              {!creating && groupId && (
-                <div key={`${groupId}-${refresh}`}>
-                  {tab === "all" && <PoolTab ctx={ctx} members={members} isManager={isManager} onOpen={setOpenLeadId} />}
-                  {tab === "mine" && <LeadsTab ctx={ctx} mode="mine" members={members} onOpen={setOpenLeadId} onCall={onCall} />}
-                  {tab === "team" && (
-                    <LeadsTab
-                      ctx={ctx}
-                      mode="team"
-                      members={members}
-                      onOpen={setOpenLeadId}
-                      onCall={onCall}
-                      presetHandler={teamHandler}
-                      onClearHandler={() => setTeamHandler(null)}
-                    />
-                  )}
-                  {tab === "customers" && <CustomersTab ctx={ctx} />}
-                  {tab === "monitor" && <LeadMonitoring ctx={ctx} onViewPerson={viewPerson} />}
-                  {tab === "group" && group && (
-                    <GroupTab ctx={ctx} user={user} group={group} isManager={isManager} onChanged={afterGroupChange} />
-                  )}
-                </div>
-              )}
-            </>
-          )}
-        </div>
-
-        {/* ── floating + : add a lead ── */}
-        {showFab && (
-          <button className="lds-fab" onClick={() => setAdding(true)} aria-label="Add a lead">
-            <Plus size={26} />
-          </button>
-        )}
-
-        {toast && <div className={`lds-toast ${toast.type === "error" ? "lds-toast--error" : ""}`}>{toast.text}</div>}
-
-        {/* ── bottom bar ── */}
-        {groupId && (
-          <nav className="lds-nav">
-            {NAV.map(({ id, label, Icon }) => (
+            <button
+              className={`drawer-link ${view === "home" ? "active" : ""}`}
+              onClick={() => goTo("home")}
+            >
+              Home
+            </button>
+            <button
+              className={`drawer-link ${view === "profile" ? "active" : ""}`}
+              onClick={() => goTo("profile")}
+            >
+              Profile
+            </button>
+            <button
+              className={`drawer-link ${view === "leads" ? "active" : ""}`}
+              onClick={() => goTo("leads")}
+            >
+              Leads
+            </button>
+            {user.isAdmin && (
               <button
-                key={id}
-                className={`lds-nav-item ${!creating && tab === id ? "lds-nav-item--active" : ""}`}
-                onClick={() => goNav(id)}
+                className={`drawer-link admin ${view === "admin" ? "active" : ""}`}
+                onClick={() => goTo("admin")}
               >
-                <span className="lds-nav-icon">
-                  <Icon size={20} />
-                </span>
-                {label}
+                Admin
               </button>
-            ))}
+            )}
+            <button className="drawer-link logout" onClick={handleLogout}>
+              Log Out
+            </button>
           </nav>
-        )}
-      </div>
-
-      {adding && (
-        <Sheet title="New lead" onClose={() => setAdding(false)}>
-          <AddLeadForm
-            ctx={ctx}
-            onCancel={() => setAdding(false)}
-            onDone={(message) => {
-              setAdding(false);
-              showToast(message);
-              setTab("all");
-              setRefresh((n) => n + 1);
-              loadGroups();
-            }}
-          />
-        </Sheet>
+        </div>
       )}
 
-      {openLeadId && (
-        <LeadDetail
-          ctx={ctx}
-          leadId={openLeadId}
-          members={members}
-          askCallResult={callLeadId === openLeadId}
-          onClose={() => {
-            setOpenLeadId(null);
-            setCallLeadId(null);
-          }}
-          onChanged={() => setRefresh((n) => n + 1)}
-        />
-      )}
+      <main className="emp-body">
+        {view === "home" && <EmployeeHome user={user} />}
+        {view === "profile" && <EmployeeProfile user={user} />}
+        {view === "leads" && <EmployeeLeads user={user} />}
+        {view === "admin" && user.isAdmin && <EmployeeAdmin user={user} />}
+      </main>
     </div>
   );
 }
