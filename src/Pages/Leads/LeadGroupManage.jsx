@@ -111,7 +111,7 @@ export function CreateGroupForm({ user, onDone, onCancel }) {
 }
 
 /* ───────────── Group tab: members, upload, settings ───────────── */
-export function GroupTab({ ctx, user, group, isManager, onChanged }) {
+export function GroupTab({ ctx, user, group, isManager, onChanged, onDeleted }) {
   const { list, loading: empLoading } = useCompanyEmployees(user.companyId);
   const [adding, setAdding] = useState([]);
   const [fb, setFb] = useState(null);
@@ -153,6 +153,20 @@ export function GroupTab({ ctx, user, group, isManager, onChanged }) {
   const removeMember = (id) => act(() => groupApi.post("RemoveMember", { ...ctx, memberUserId: id }));
   const setManager = (id, isMgr) => act(() => groupApi.post("SetManager", { ...ctx, memberUserId: id, isManager: isMgr }));
   const toggleShare = (v) => act(() => groupApi.post("UpdateGroup", { ...ctx, shareAllLeads: v }));
+
+  // Soft delete on the server. Not routed through act(): onChanged() would re-fetch the group we just deleted.
+  const deleteGroup = async () => {
+    if (!window.confirm(`Delete "${group.name}"? It will disappear for all members.`)) return;
+    setBusy(true);
+    setFb(null);
+    try {
+      await groupApi.post("DeleteGroup", { ...ctx });
+      onDeleted?.();
+    } catch (e) {
+      setFb({ type: "error", text: errMsg(e) });
+      setBusy(false);
+    }
+  };
 
   const upload = async () => {
     setBusy(true);
@@ -285,6 +299,18 @@ export function GroupTab({ ctx, user, group, isManager, onChanged }) {
               </div>
             ))
           )}
+        </div>
+      )}
+
+      {isManager && (
+        <div className="lds-card">
+          <h4>Delete group</h4>
+          <p className="lds-copy">
+            Removes this group for every member. Its leads and customers are kept in the database, not erased.
+          </p>
+          <button className="lds-btn lds-btn--danger lds-btn--full" style={{ marginTop: 0 }} disabled={busy} onClick={deleteGroup}>
+            Delete group
+          </button>
         </div>
       )}
     </div>
