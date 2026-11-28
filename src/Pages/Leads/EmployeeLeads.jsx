@@ -29,7 +29,7 @@ const TITLES = { all: "All leads", mine: "My leads", task: "Task leads", team: "
 /**
  * Leads area of the employee app, laid out like WhatsApp:
  *   - top bar: group name + three-dots menu (Customers, Monitor, Group, switch group, new group)
- *   - bottom bar: All leads / My leads (regular) / Task leads (claimed leads that carry a task) / Team
+ *   - bottom bar: All leads / My leads (regular) / Task leads (unclaimed leads that carry a task) / Team
  *   - floating + button: add a lead
  * Everything lives inside a GROUP.
  * Props: user = the cached login profile (needs userId + companyId).
@@ -238,7 +238,7 @@ export default function EmployeeLeads({ user }) {
                 <div key={`${groupId}-${refresh}`}>
                   {tab === "all" && <PoolTab ctx={ctx} members={members} isManager={isManager} onOpen={setOpenLeadId} />}
                   {tab === "mine" && <LeadsTab ctx={ctx} mode="mine" members={members} onOpen={setOpenLeadId} onCall={onCall} />}
-                  {tab === "task" && <LeadsTab ctx={ctx} mode="task" members={members} onOpen={setOpenLeadId} onCall={onCall} />}
+                  {tab === "task" && <PoolTab ctx={ctx} members={members} isManager={isManager} onOpen={setOpenLeadId} onlyTasks />}
                   {tab === "team" && (
                     <LeadsTab
                       ctx={ctx}

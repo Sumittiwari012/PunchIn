@@ -90,7 +90,7 @@ export function AddLeadForm({ ctx, onDone, onCancel }) {
 }
 
 /* ───────────── All leads: claim, or (managers) hand leads to someone ───────────── */
-export function PoolTab({ ctx, members, isManager, onOpen }) {
+export function PoolTab({ ctx, members, isManager, onOpen, onlyTasks = false }) {
   const [search, setSearch] = useState("");
   const q = useDebounced(search);
   const [page, setPage] = useState(1);
@@ -105,8 +105,8 @@ export function PoolTab({ ctx, members, isManager, onOpen }) {
   useEffect(() => setPage(1), [q, taskF]);
 
   const { loading, data, error, reload } = useFetch(
-    () => leadApi.get("GetPool", { ...ctx, search: q || undefined, ...taskParams(taskF), page, pageSize: PAGE }),
-    [ctx.groupId, q, page, taskF]
+    () => leadApi.get("GetPool", { ...ctx, search: q || undefined, ...taskParams(taskF), ...(onlyTasks ? { hasTask: true } : {}), page, pageSize: PAGE }),
+    [ctx.groupId, q, page, taskF, onlyTasks]
   );
 
   const claim = async (leadId) => {
@@ -148,7 +148,7 @@ export function PoolTab({ ctx, members, isManager, onOpen }) {
   return (
     <div>
       <SearchBox value={search} onChange={setSearch} />
-      <TaskFilter tasks={tasks} value={taskF} onChange={setTaskF} allowAny />
+      <TaskFilter tasks={tasks} value={taskF} onChange={setTaskF} allowAny={!onlyTasks} allowNone={!onlyTasks} />
       <Feedback f={fb} />
       {error && <p className="lds-error">{error}</p>}
 
@@ -172,7 +172,7 @@ export function PoolTab({ ctx, members, isManager, onOpen }) {
         {loading && !data ? (
           <p className="lds-muted">Loading…</p>
         ) : items.length === 0 ? (
-          <p className="lds-muted">No leads here yet. Tap + to add one.</p>
+          <p className="lds-muted">{onlyTasks ? "No task leads waiting. Create a task and tag leads with it." : "No leads here yet. Tap + to add one."}</p>
         ) : (
           items.map((it) => (
             <LeadRow
@@ -194,8 +194,8 @@ export function PoolTab({ ctx, members, isManager, onOpen }) {
   );
 }
 
-/* ───────────── My leads / Task leads / Team leads ─────────────
-   mine = leads I claimed that have NO task, task = leads I claimed that carry a task, team = my team's leads */
+/* ───────────── My leads / Team leads ─────────────
+   mine = every lead I claimed (task leads keep their task tag), team = my team's leads */
 export function LeadsTab({ ctx, mode, members, onOpen, onCall, presetHandler, onClearHandler }) {
   const [status, setStatus] = useState("InProgress");
   const [search, setSearch] = useState("");
@@ -211,8 +211,6 @@ export function LeadsTab({ ctx, mode, members, onOpen, onCall, presetHandler, on
   }, [presetHandler]);
 
   const path = mode === "team" ? "GetTeamLeads" : "GetMyLeads";
-  // My leads keeps the regular (untagged) leads, Task leads keeps the tagged ones
-  const taskScope = mode === "mine" ? { hasTask: false } : mode === "task" ? { hasTask: true } : {};
   const { loading, data, error } = useFetch(
     () =>
       leadApi.get(path, {
@@ -221,7 +219,6 @@ export function LeadsTab({ ctx, mode, members, onOpen, onCall, presetHandler, on
         search: q || undefined,
         handlerUserId: mode === "team" && handler ? Number(handler) : undefined,
         ...taskParams(taskF),
-        ...taskScope,
         page,
         pageSize: PAGE,
       }),
@@ -232,9 +229,7 @@ export function LeadsTab({ ctx, mode, members, onOpen, onCall, presetHandler, on
   return (
     <div>
       <SearchBox value={search} onChange={setSearch} />
-      {mode !== "mine" && (
-        <TaskFilter tasks={tasks} value={taskF} onChange={setTaskF} allowAny={mode === "team"} allowNone={mode === "team"} />
-      )}
+      <TaskFilter tasks={tasks} value={taskF} onChange={setTaskF} allowAny allowNone />
       <div className="lds-chips">
         {["InProgress", "Closed"].map((s) => (
           <button key={s} className={`lds-chip ${status === s ? "lds-chip--active" : ""}`} onClick={() => setStatus(s)}>
@@ -265,11 +260,7 @@ export function LeadsTab({ ctx, mode, members, onOpen, onCall, presetHandler, on
           <p className="lds-muted">Loading…</p>
         ) : items.length === 0 ? (
           <p className="lds-muted">
-            {mode === "mine"
-              ? "Nothing here yet. Claim a lead from All leads."
-              : mode === "task"
-                ? "No task leads yet. Claim a lead that has a task from All leads."
-                : "No leads to show."}
+            {mode === "mine" ? "Nothing here yet. Claim a lead from All leads or Task leads." : "No leads to show."}
           </p>
         ) : (
           items.map((it) => <LeadRow key={it.leadId} item={it} onOpen={() => onOpen(it.leadId)} onCall={onCall} />)
