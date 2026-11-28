@@ -119,8 +119,10 @@ export function GroupTab({ ctx, user, group, isManager, onChanged, onDeleted }) 
   const [file, setFile] = useState(null);
   const [uploadResult, setUploadResult] = useState(null);
   const [fileKey, setFileKey] = useState(0);
-  const tasks = useTasks(ctx);
+  const [taskTick, setTaskTick] = useState(0);
+  const tasks = useTasks(ctx, taskTick);
   const [uploadTask, setUploadTask] = useState("");
+  const [newTask, setNewTask] = useState("");
 
   const batches = useFetch(
     () => (isManager ? leadApi.get("GetImportBatches", ctx) : Promise.resolve([])),
@@ -152,6 +154,13 @@ export function GroupTab({ ctx, user, group, isManager, onChanged, onDeleted }) 
   };
   const removeMember = (id) => act(() => groupApi.post("RemoveMember", { ...ctx, memberUserId: id }));
   const setManager = (id, isMgr) => act(() => groupApi.post("SetManager", { ...ctx, memberUserId: id, isManager: isMgr }));
+  const createTask = async () => {
+    const ok = await act(() => leadApi.post("CreateTask", { ...ctx, taskName: newTask.trim() }));
+    if (ok) {
+      setNewTask("");
+      setTaskTick((t) => t + 1); // refresh the Task dropdown above
+    }
+  };
   const toggleShare = (v) => act(() => groupApi.post("UpdateGroup", { ...ctx, shareAllLeads: v }));
 
   // Soft delete on the server. Not routed through act(): onChanged() would re-fetch the group we just deleted.
@@ -207,6 +216,26 @@ export function GroupTab({ ctx, user, group, isManager, onChanged, onDeleted }) 
           </p>
         )}
       </div>
+
+      {isManager && (
+        <div className="lds-card">
+          <h4>Create a task</h4>
+          <p className="lds-copy">
+            A task is a label such as "Chaitra sale". Tag uploads and leads with it to track progress under Monitor.
+            {tasks.length > 0 && ` Existing: ${tasks.map((t) => t.name).join(", ")}.`}
+          </p>
+          <input
+            className="lds-input"
+            maxLength={100}
+            placeholder="Task name"
+            value={newTask}
+            onChange={(e) => setNewTask(e.target.value)}
+          />
+          <button className="lds-btn lds-btn--primary lds-btn--full" disabled={!newTask.trim() || busy} onClick={createTask}>
+            Create task
+          </button>
+        </div>
+      )}
 
       {isManager && (
         <div className="lds-card">

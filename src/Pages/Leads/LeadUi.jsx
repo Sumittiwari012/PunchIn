@@ -102,8 +102,9 @@ export function SearchBox({ value, onChange, placeholder = "Search name or numbe
 }
 
 // Tasks the group can track leads under (a lead may also have no task)
-export function useTasks(ctx) {
-  const { data } = useFetch(() => leadApi.get("GetTasks", ctx), [ctx.groupId]);
+// reloadKey: change it to fetch the list again (e.g. after creating a task)
+export function useTasks(ctx, reloadKey = 0) {
+  const { data } = useFetch(() => leadApi.get("GetTasks", ctx), [ctx.groupId, reloadKey]);
   return data || [];
 }
 
