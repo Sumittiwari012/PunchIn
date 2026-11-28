@@ -107,7 +107,7 @@ export function PoolTab({ ctx, members, isManager, onOpen }) {
 }
 
 /* ───────────── My leads / Team leads ───────────── */
-export function LeadsTab({ ctx, mode, members, onOpen, presetHandler, onClearHandler }) {
+export function LeadsTab({ ctx, mode, members, onOpen, onCall, presetHandler, onClearHandler }) {
   const [status, setStatus] = useState("InProgress");
   const [search, setSearch] = useState("");
   const q = useDebounced(search);
@@ -168,7 +168,7 @@ export function LeadsTab({ ctx, mode, members, onOpen, presetHandler, onClearHan
         ) : items.length === 0 ? (
           <p className="lds-muted">{mode === "mine" ? "Nothing here yet. Claim a lead from the Pool." : "No leads to show."}</p>
         ) : (
-          items.map((it) => <LeadRow key={it.leadId} item={it} onOpen={() => onOpen(it.leadId)} />)
+          items.map((it) => <LeadRow key={it.leadId} item={it} onOpen={() => onOpen(it.leadId)} onCall={onCall} />)
         )}
       </div>
       <Pager page={page} pageSize={PAGE} total={data?.total} onPage={setPage} />

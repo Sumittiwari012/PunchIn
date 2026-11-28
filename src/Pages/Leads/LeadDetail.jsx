@@ -1,10 +1,18 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { leadApi, errMsg } from "./leadsApi";
-import { Feedback, Sheet, fmtDateTime, inr, useFetch } from "./LeadUi";
+import { CallButtons, Feedback, Sheet, fmtDateTime, inr, useFetch, useReturnFromCall } from "./LeadUi";
 
 const OUTCOMES = ["Confirm", "NotInterested", "NoResponse", "WrongNumber", "Other"];
+const CALL_RESULTS = [
+  "Spoke, interested",
+  "Spoke, call back later",
+  "Spoke, not interested",
+  "No answer",
+  "Busy or switched off",
+  "Wrong number",
+];
 
-export default function LeadDetail({ ctx, leadId, members, onClose, onChanged }) {
+export default function LeadDetail({ ctx, leadId, members, onClose, onChanged, askCallResult }) {
   const { loading, data, error, reload } = useFetch(
     () => leadApi.get("GetLeadDetail", { ...ctx, leadId }),
     [leadId]
@@ -12,9 +20,20 @@ export default function LeadDetail({ ctx, leadId, members, onClose, onChanged })
   const [mode, setMode] = useState(null); // note | transfer | release | close | reopen
   const [text, setText] = useState("");
   const [toUser, setToUser] = useState("");
-  const [outcome, setOutcome] = useState("Converted");
+  const [outcome, setOutcome] = useState("Confirm");
+  const [callResult, setCallResult] = useState(CALL_RESULTS[0]);
   const [busy, setBusy] = useState(false);
   const [fb, setFb] = useState(null);
+
+  // opened straight from a Call button on a list row: ask how the call went
+  useEffect(() => {
+    if (askCallResult && data?.status === "InProgress") setMode("call");
+  }, [askCallResult, data?.status]);
+
+  // Call tapped inside this sheet: when the user returns, ask how it went
+  const startCall = useReturnFromCall(() => {
+    if (data?.status === "InProgress" && !mode) setMode("call");
+  });
 
   const cancel = () => {
     setMode(null);
@@ -41,18 +60,20 @@ export default function LeadDetail({ ctx, leadId, members, onClose, onChanged })
   const submit = () => {
     const note = text.trim();
     if (mode === "note") return run("AddNote", { note });
+    if (mode === "call") return run("AddNote", { note: note ? `Call: ${callResult}. ${note}` : `Call: ${callResult}` });
     if (mode === "transfer") return run("TransferLead", { toUserId: Number(toUser), note });
     if (mode === "release") return run("ReleaseToPool", { note });
     if (mode === "close") return run("CloseLead", { outcome, note: note || null });
     if (mode === "reopen") return run("ReopenLead", { note });
   };
 
-  const needsNote = mode !== "close";
+  const needsNote = mode !== "close" && mode !== "call";
   const canSubmit = !busy && (!needsNote || text.trim()) && (mode !== "transfer" || toUser);
 
   const claim = () => run("ClaimLead", {});
-  const labels = { note: "Add note", transfer: "Hand over", release: "Back to pool", close: "Close lead", reopen: "Reopen" };
+  const labels = { call: "Save call note", note: "Add note", transfer: "Hand over", release: "Back to pool", close: "Close lead", reopen: "Reopen" };
   const placeholders = {
+    call: "Anything to remember? (optional)",
     note: "What happened on this lead?",
     transfer: "Handover note — where did you stop? (required)",
     release: "Why is it going back to the pool? (required)",
@@ -87,9 +108,9 @@ export default function LeadDetail({ ctx, leadId, members, onClose, onChanged })
             ))}
             {data.purchases.length > 5 && <div className="lds-row-sub">+ {data.purchases.length - 5} more</div>}
 
-            <a className="lds-btn lds-btn--ghost lds-btn--sm" style={{ display: "inline-block", marginTop: 10, textDecoration: "none" }} href={`tel:${data.customer.phone}`}>
-              Call
-            </a>
+            <div style={{ marginTop: 10 }}>
+              <CallButtons phone={data.customer.phone} size="md" onCall={startCall} />
+            </div>
           </div>
 
           <Feedback f={fb} />
@@ -102,6 +123,7 @@ export default function LeadDetail({ ctx, leadId, members, onClose, onChanged })
           {!mode && data.status === "InProgress" && (
             <div className="lds-actions">
               <button className="lds-btn lds-btn--primary" onClick={() => setMode("note")}>Add note</button>
+              <button className="lds-btn lds-btn--ghost" onClick={() => setMode("call")}>Log call</button>
               <button className="lds-btn lds-btn--ghost" onClick={() => setMode("transfer")}>Hand over</button>
               <button className="lds-btn lds-btn--ghost" onClick={() => setMode("release")}>Back to pool</button>
               <button className="lds-btn lds-btn--danger" onClick={() => setMode("close")}>Close</button>
@@ -116,6 +138,16 @@ export default function LeadDetail({ ctx, leadId, members, onClose, onChanged })
           {mode && (
             <div className="lds-card">
               <h4>{labels[mode]}</h4>
+              {mode === "call" && (
+                <>
+                  <label className="lds-label">How did the call go?</label>
+                  <select className="lds-input" value={callResult} onChange={(e) => setCallResult(e.target.value)}>
+                    {CALL_RESULTS.map((r) => (
+                      <option key={r} value={r}>{r}</option>
+                    ))}
+                  </select>
+                </>
+              )}
               {mode === "transfer" && (
                 <>
                   <label className="lds-label">Hand over to</label>

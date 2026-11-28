@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { groupApi, errMsg } from "./leadsApi";
-import { LEAD_STYLES } from "./LeadUi";
+import { LEAD_STYLES, useReturnFromCall } from "./LeadUi";
 import { PoolTab, LeadsTab, CustomersTab } from "./LeadLists";
 import LeadDetail from "./LeadDetail";
 import LeadMonitoring from "./LeadMonitoring";
@@ -33,6 +33,7 @@ export default function EmployeeLeads({ user }) {
   const [creating, setCreating] = useState(false);
   const [openLeadId, setOpenLeadId] = useState(null);
   const [teamHandler, setTeamHandler] = useState(null);
+  const [callLeadId, setCallLeadId] = useState(null);
   const [refresh, setRefresh] = useState(0);
 
   const base = useMemo(() => ({ companyId: user.companyId, userId: user.userId }), [user.companyId, user.userId]);
@@ -78,6 +79,15 @@ export default function EmployeeLeads({ user }) {
   const current = groups.find((g) => g.groupId === groupId);
   const isManager = !!current?.isManager;
   const members = group?.members || [];
+
+  // Call tapped on a list row: when the user returns from the dialer, open that lead and ask how it went
+  const startCall = useReturnFromCall((leadId) => {
+    setCallLeadId(leadId);
+    setOpenLeadId(leadId);
+  });
+  const onCall = (item) => {
+    if (item.leadId && item.status === "InProgress") startCall(item.leadId);
+  };
 
   const afterGroupChange = () => {
     loadGroup();
@@ -158,13 +168,14 @@ export default function EmployeeLeads({ user }) {
 
               <div key={`${groupId}-${refresh}`}>
                 {tab === "pool" && <PoolTab ctx={ctx} members={members} isManager={isManager} onOpen={setOpenLeadId} />}
-                {tab === "mine" && <LeadsTab ctx={ctx} mode="mine" members={members} onOpen={setOpenLeadId} />}
+                {tab === "mine" && <LeadsTab ctx={ctx} mode="mine" members={members} onOpen={setOpenLeadId} onCall={onCall} />}
                 {tab === "team" && (
                   <LeadsTab
                     ctx={ctx}
                     mode="team"
                     members={members}
                     onOpen={setOpenLeadId}
+                    onCall={onCall}
                     presetHandler={teamHandler}
                     onClearHandler={() => setTeamHandler(null)}
                   />
@@ -185,7 +196,11 @@ export default function EmployeeLeads({ user }) {
           ctx={ctx}
           leadId={openLeadId}
           members={members}
-          onClose={() => setOpenLeadId(null)}
+          askCallResult={callLeadId === openLeadId}
+          onClose={() => {
+            setOpenLeadId(null);
+            setCallLeadId(null);
+          }}
           onChanged={() => setRefresh((n) => n + 1)}
         />
       )}

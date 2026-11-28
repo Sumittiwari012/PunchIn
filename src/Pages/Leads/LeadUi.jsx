@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { errMsg } from "./leadsApi";
 
 export const inr = (n) => `₹${Number(n || 0).toLocaleString("en-IN")}`;
@@ -77,8 +77,50 @@ export function Sheet({ title, onClose, children }) {
   );
 }
 
+// Fires onReturn(payload) when the user comes back to the app after tapping Call
+// (the dialer takes over the screen, so the page goes hidden, then visible again).
+export function useReturnFromCall(onReturn) {
+  const pending = useRef(null);
+  const cb = useRef(onReturn);
+  cb.current = onReturn;
+  useEffect(() => {
+    const onVis = () => {
+      const p = pending.current;
+      if (!p) return;
+      if (document.visibilityState === "hidden") {
+        p.away = true;
+      } else if (p.away) {
+        pending.current = null;
+        if (Date.now() - p.at < 60 * 60 * 1000) cb.current(p.payload);
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+  return (payload) => {
+    pending.current = { at: Date.now(), away: false, payload };
+  };
+}
+
+// Call opens the phone dialer with the number filled in; WhatsApp opens a chat.
+// Numbers are stored as 10 digits, so +91 is added in front.
+export function CallButtons({ phone, size = "sm", onCall }) {
+  if (!phone) return null;
+  const sm = size === "sm" ? " lds-btn--sm" : "";
+  return (
+    <div className="lds-call" onClick={(e) => e.stopPropagation()}>
+      <a className={`lds-btn lds-btn--call${sm}`} href={`tel:+91${phone}`} onClick={() => onCall?.()}>
+        Call
+      </a>
+      <a className={`lds-btn lds-btn--ghost lds-btn--link${sm}`} href={`https://wa.me/91${phone}`} target="_blank" rel="noreferrer">
+        WhatsApp
+      </a>
+    </div>
+  );
+}
+
 // One row used by pool / my leads / team leads / customers
-export function LeadRow({ item, onOpen, right, check }) {
+export function LeadRow({ item, onOpen, right, check, onCall }) {
   const handler = item.handler ?? item.currentHandler;
   const status = item.status ?? item.latestLeadStatus;
   return (
@@ -105,6 +147,7 @@ export function LeadRow({ item, onOpen, right, check }) {
           {handler && <span className="lds-badge lds-badge--muted">{handler}</span>}
         </div>
         {item.lastNote && <div className="lds-row-note">“{item.lastNote}”</div>}
+        <CallButtons phone={item.phone} onCall={onCall ? () => onCall(item) : undefined} />
       </div>
       {right && <div onClick={(e) => e.stopPropagation()}>{right}</div>}
     </div>
@@ -173,4 +216,7 @@ textarea.lds-input { min-height: 70px; resize: vertical; }
 .lds-tl-item { margin-bottom: 12px; font-size: 13px; }
 .lds-tl-meta { font-size: 11px; color: var(--text-muted); margin-bottom: 2px; }
 .lds-toggle { display: flex; align-items: center; gap: 10px; font-size: 13px; margin-top: 10px; }
+.lds-call { display: flex; gap: 6px; margin-top: 8px; }
+.lds-btn--call { background: var(--teal-dim); border-color: rgba(53,208,182,.3); color: var(--teal); }
+.lds-btn--link, .lds-btn--call { display: inline-block; text-decoration: none; }
 `;
