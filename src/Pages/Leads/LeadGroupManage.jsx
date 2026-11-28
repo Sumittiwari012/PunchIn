@@ -1,0 +1,288 @@
+import React, { useEffect, useMemo, useState } from "react";
+import axios from "axios";
+import { Upload } from "lucide-react";
+import { groupApi, leadApi, errMsg, USER_API } from "./leadsApi";
+import { Feedback, fmtDateTime, useFetch } from "./LeadUi";
+
+// Everyone in the company (same endpoint EmployeesSection uses)
+function useCompanyEmployees(companyId) {
+  const [list, setList] = useState([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let off = false;
+    axios
+      .get(`${USER_API}/GetAllUsers`, { params: { companyId } })
+      .then((r) => !off && setList((r.data || []).map((e) => ({ id: e.id ?? e.Id, name: e.userName ?? e.UserName, mobile: e.mobileNumber ?? e.MobileNumber }))))
+      .catch(() => !off && setList([]))
+      .finally(() => !off && setLoading(false));
+    return () => {
+      off = true;
+    };
+  }, [companyId]);
+  return { list, loading };
+}
+
+export function MemberPicker({ employees, loading, selected, onChange }) {
+  const [q, setQ] = useState("");
+  const filtered = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return s ? employees.filter((e) => e.name?.toLowerCase().includes(s) || e.mobile?.includes(s)) : employees;
+  }, [employees, q]);
+  const toggle = (id) => onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
+
+  if (loading) return <p className="lds-muted">Loading employees…</p>;
+  if (!employees.length) return <p className="lds-muted">No one to add.</p>;
+  return (
+    <>
+      <input className="lds-input" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="lds-picker">
+        {filtered.map((e) => (
+          <label key={e.id}>
+            <input type="checkbox" checked={selected.includes(e.id)} onChange={() => toggle(e.id)} />
+            <span>{e.name}</span>
+            {e.mobile && <span className="lds-row-sub" style={{ marginLeft: "auto" }}>{e.mobile}</span>}
+          </label>
+        ))}
+      </div>
+      {selected.length > 0 && <p className="lds-copy" style={{ marginTop: 6 }}>{selected.length} selected</p>}
+    </>
+  );
+}
+
+/* ───────────── Create a group ───────────── */
+export function CreateGroupForm({ user, onDone, onCancel }) {
+  const { list, loading } = useCompanyEmployees(user.companyId);
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [shareAllLeads, setShareAll] = useState(true);
+  const [members, setMembers] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [fb, setFb] = useState(null);
+
+  const others = list.filter((e) => e.id !== user.userId);
+
+  const submit = async () => {
+    setBusy(true);
+    setFb(null);
+    try {
+      const r = await groupApi.post("CreateGroup", {
+        companyId: user.companyId,
+        userId: user.userId,
+        name: name.trim(),
+        description: description.trim() || null,
+        shareAllLeads,
+        memberUserIds: members,
+      });
+      onDone(r.groupId);
+    } catch (e) {
+      setFb({ type: "error", text: errMsg(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="lds-card">
+      <h4>New group</h4>
+      <p className="lds-copy">
+        A group has its own pool, customers and uploads. Only the people you add can see it. You become its manager.
+      </p>
+      <label className="lds-label">Group name</label>
+      <input className="lds-input" maxLength={100} placeholder="e.g. Kolkata sales" value={name} onChange={(e) => setName(e.target.value)} />
+      <label className="lds-label">Description (optional)</label>
+      <input className="lds-input" maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />
+      <label className="lds-toggle">
+        <input type="checkbox" checked={shareAllLeads} onChange={(e) => setShareAll(e.target.checked)} />
+        Members can see each other’s leads (only the handler and managers can act on them)
+      </label>
+      <label className="lds-label">Members</label>
+      <MemberPicker employees={others} loading={loading} selected={members} onChange={setMembers} />
+      <Feedback f={fb} />
+      <div className="lds-actions">
+        <button className="lds-btn lds-btn--primary" disabled={!name.trim() || busy} onClick={submit}>
+          {busy ? "Creating…" : "Create group"}
+        </button>
+        {onCancel && (
+          <button className="lds-btn lds-btn--ghost" disabled={busy} onClick={onCancel}>Cancel</button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ───────────── Group tab: members, upload, settings ───────────── */
+export function GroupTab({ ctx, user, group, isManager, onChanged }) {
+  const { list, loading: empLoading } = useCompanyEmployees(user.companyId);
+  const [adding, setAdding] = useState([]);
+  const [fb, setFb] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [file, setFile] = useState(null);
+  const [uploadResult, setUploadResult] = useState(null);
+  const [fileKey, setFileKey] = useState(0);
+
+  const batches = useFetch(
+    () => (isManager ? leadApi.get("GetImportBatches", ctx) : Promise.resolve([])),
+    [ctx.groupId, isManager, uploadResult]
+  );
+
+  const memberIds = new Set(group.members.map((m) => m.userId));
+  const addable = list.filter((e) => !memberIds.has(e.id));
+
+  const act = async (fn, okText) => {
+    setBusy(true);
+    setFb(null);
+    try {
+      const r = await fn();
+      setFb({ type: "success", text: okText || r?.message || "Done." });
+      onChanged();
+      return true;
+    } catch (e) {
+      setFb({ type: "error", text: errMsg(e) });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addMembers = async () => {
+    const ok = await act(() => groupApi.post("AddMembers", { ...ctx, userIds: adding }));
+    if (ok) setAdding([]);
+  };
+  const removeMember = (id) => act(() => groupApi.post("RemoveMember", { ...ctx, memberUserId: id }));
+  const setManager = (id, isMgr) => act(() => groupApi.post("SetManager", { ...ctx, memberUserId: id, isManager: isMgr }));
+  const toggleShare = (v) => act(() => groupApi.post("UpdateGroup", { ...ctx, shareAllLeads: v }));
+
+  const upload = async () => {
+    setBusy(true);
+    setFb(null);
+    setUploadResult(null);
+    try {
+      const r = await leadApi.upload({ ...ctx, file });
+      setUploadResult(r);
+      setFb({ type: "success", text: r.message });
+      setFile(null);
+      setFileKey((k) => k + 1);
+    } catch (e) {
+      setFb({ type: "error", text: errMsg(e) });
+      const errs = e.response?.data?.errors;
+      if (errs?.length) setUploadResult({ errors: errs });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const b = uploadResult?.batch;
+
+  return (
+    <div>
+      <Feedback f={fb} />
+
+      <div className="lds-card">
+        <h4>{group.name}</h4>
+        {group.description && <p className="lds-copy">{group.description}</p>}
+        {isManager ? (
+          <label className="lds-toggle">
+            <input type="checkbox" checked={group.shareAllLeads} disabled={busy} onChange={(e) => toggleShare(e.target.checked)} />
+            Members can see each other’s leads
+          </label>
+        ) : (
+          <p className="lds-copy">
+            {group.shareAllLeads ? "Everyone in the group can see all leads." : "You see leads handled by you and the people below you."}
+          </p>
+        )}
+      </div>
+
+      {isManager && (
+        <div className="lds-card">
+          <h4>Upload leads (Excel)</h4>
+          <p className="lds-copy">
+            .xlsx with a header row. A Phone / Mobile / Contact column is required; Name, Amount, Date and Invoice No are optional.
+            Uploading the same file again is safe — nothing is duplicated.
+          </p>
+          <input
+            key={fileKey}
+            className="lds-input"
+            type="file"
+            accept=".xlsx"
+            onChange={(e) => setFile(e.target.files?.[0] || null)}
+          />
+          <button className="lds-btn lds-btn--primary lds-btn--full" disabled={!file || busy} onClick={upload}>
+            <Upload size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+            {busy ? "Uploading…" : "Upload"}
+          </button>
+
+          {b && (
+            <p className="lds-copy" style={{ marginTop: 10 }}>
+              {b.customersAdded} new customers · {b.customersAlreadyPresent} already there · {b.purchasesAdded} purchases added ·{" "}
+              {b.duplicateRowsSkipped} duplicate rows skipped · {b.invalidRows} invalid rows
+            </p>
+          )}
+          {uploadResult?.errors?.length > 0 && (
+            <div className="lds-error">
+              {uploadResult.errors.slice(0, 8).map((m, i) => (
+                <div key={i}>{m}</div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="lds-card">
+        <h4>Members ({group.members.length})</h4>
+        {group.members.map((m) => (
+          <div key={m.userId} className="lds-row">
+            <div className="lds-row-main">
+              <div className="lds-row-name">{m.name}</div>
+              {m.isManager && <span className="lds-badge lds-badge--amber">Manager</span>}
+            </div>
+            {isManager && (
+              <div className="lds-actions" style={{ marginTop: 0 }}>
+                <button className="lds-btn lds-btn--ghost lds-btn--sm" disabled={busy} onClick={() => setManager(m.userId, !m.isManager)}>
+                  {m.isManager ? "Remove manager" : "Make manager"}
+                </button>
+                <button className="lds-btn lds-btn--danger lds-btn--sm" disabled={busy} onClick={() => window.confirm(`Remove ${m.name} from this group?`) && removeMember(m.userId)}>
+                  Remove
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {isManager && (
+        <div className="lds-card">
+          <h4>Add members</h4>
+          <MemberPicker employees={addable} loading={empLoading} selected={adding} onChange={setAdding} />
+          <button className="lds-btn lds-btn--primary lds-btn--full" disabled={!adding.length || busy} onClick={addMembers}>
+            Add {adding.length || ""} to group
+          </button>
+        </div>
+      )}
+
+      {isManager && (
+        <div className="lds-card">
+          <h4>Upload history</h4>
+          {batches.loading && !batches.data ? (
+            <p className="lds-muted">Loading…</p>
+          ) : (batches.data || []).length === 0 ? (
+            <p className="lds-muted">No uploads yet.</p>
+          ) : (
+            batches.data.map((u) => (
+              <div key={u.id} className="lds-row">
+                <div className="lds-row-main">
+                  <div className="lds-row-name">{u.fileName}</div>
+                  <div className="lds-row-sub">
+                    {fmtDateTime(u.uploadedAt)} · {u.uploadedBy}
+                  </div>
+                  <div className="lds-row-sub">
+                    +{u.customersAdded} customers · +{u.purchasesAdded} purchases · {u.duplicateRowsSkipped} dup · {u.invalidRows} invalid
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

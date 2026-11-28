@@ -1,0 +1,187 @@
+import React, { useState } from "react";
+import { leadApi, errMsg } from "./leadsApi";
+import { Feedback, Sheet, fmtDateTime, inr, useFetch } from "./LeadUi";
+
+const OUTCOMES = ["Confirm", "NotInterested", "NoResponse", "WrongNumber", "Other"];
+
+export default function LeadDetail({ ctx, leadId, members, onClose, onChanged }) {
+  const { loading, data, error, reload } = useFetch(
+    () => leadApi.get("GetLeadDetail", { ...ctx, leadId }),
+    [leadId]
+  );
+  const [mode, setMode] = useState(null); // note | transfer | release | close | reopen
+  const [text, setText] = useState("");
+  const [toUser, setToUser] = useState("");
+  const [outcome, setOutcome] = useState("Converted");
+  const [busy, setBusy] = useState(false);
+  const [fb, setFb] = useState(null);
+
+  const cancel = () => {
+    setMode(null);
+    setText("");
+    setToUser("");
+  };
+
+  const run = async (path, body) => {
+    setBusy(true);
+    setFb(null);
+    try {
+      const r = await leadApi.post(path, { ...ctx, leadId, ...body });
+      setFb({ type: "success", text: r.message });
+      cancel();
+      reload();
+      onChanged?.();
+    } catch (e) {
+      setFb({ type: "error", text: errMsg(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = () => {
+    const note = text.trim();
+    if (mode === "note") return run("AddNote", { note });
+    if (mode === "transfer") return run("TransferLead", { toUserId: Number(toUser), note });
+    if (mode === "release") return run("ReleaseToPool", { note });
+    if (mode === "close") return run("CloseLead", { outcome, note: note || null });
+    if (mode === "reopen") return run("ReopenLead", { note });
+  };
+
+  const needsNote = mode !== "close";
+  const canSubmit = !busy && (!needsNote || text.trim()) && (mode !== "transfer" || toUser);
+
+  const claim = () => run("ClaimLead", {});
+  const labels = { note: "Add note", transfer: "Hand over", release: "Back to pool", close: "Close lead", reopen: "Reopen" };
+  const placeholders = {
+    note: "What happened on this lead?",
+    transfer: "Handover note — where did you stop? (required)",
+    release: "Why is it going back to the pool? (required)",
+    close: "Closing note (optional)",
+    reopen: "Why is it being reopened? (required)",
+  };
+
+  return (
+    <Sheet title={data?.customer?.name || "Lead"} onClose={onClose}>
+      {loading && !data && <p className="lds-muted">Loading…</p>}
+      {error && <p className="lds-error">{error}</p>}
+
+      {data && (
+        <>
+          <div className="lds-card">
+            <div className="lds-row-name">{data.customer.name}</div>
+            <div className="lds-row-sub">{data.customer.phone}</div>
+            <div className="lds-badges">
+              {data.customer.isNew && <span className="lds-badge lds-badge--teal">New customer</span>}
+              <span className="lds-badge">{data.status === "InProgress" ? "In progress" : data.status}</span>
+              {data.outcome && <span className="lds-badge">{data.outcome}</span>}
+              {data.handler && <span className="lds-badge lds-badge--muted">Handler: {data.handler}</span>}
+            </div>
+            <div className="lds-row-sub" style={{ marginTop: 8 }}>
+              {data.customer.purchaseCount} purchase(s) · {inr(data.customer.totalAmount)}
+            </div>
+            {data.purchases.slice(0, 5).map((p) => (
+              <div key={p.id} className="lds-row-sub">
+                {p.purchaseDate ? new Date(p.purchaseDate).toLocaleDateString("en-IN") : "No date"} · {inr(p.amount)}
+                {p.reference ? ` · ${p.reference}` : ""}
+              </div>
+            ))}
+            {data.purchases.length > 5 && <div className="lds-row-sub">+ {data.purchases.length - 5} more</div>}
+
+            <a className="lds-btn lds-btn--ghost lds-btn--sm" style={{ display: "inline-block", marginTop: 10, textDecoration: "none" }} href={`tel:${data.customer.phone}`}>
+              Call
+            </a>
+          </div>
+
+          <Feedback f={fb} />
+
+          {!mode && data.status === "Pool" && (
+            <button className="lds-btn lds-btn--primary lds-btn--full" disabled={busy} onClick={claim}>
+              Claim this lead
+            </button>
+          )}
+          {!mode && data.status === "InProgress" && (
+            <div className="lds-actions">
+              <button className="lds-btn lds-btn--primary" onClick={() => setMode("note")}>Add note</button>
+              <button className="lds-btn lds-btn--ghost" onClick={() => setMode("transfer")}>Hand over</button>
+              <button className="lds-btn lds-btn--ghost" onClick={() => setMode("release")}>Back to pool</button>
+              <button className="lds-btn lds-btn--danger" onClick={() => setMode("close")}>Close</button>
+            </div>
+          )}
+          {!mode && data.status === "Closed" && (
+            <div className="lds-actions">
+              <button className="lds-btn lds-btn--ghost" onClick={() => setMode("reopen")}>Reopen</button>
+            </div>
+          )}
+
+          {mode && (
+            <div className="lds-card">
+              <h4>{labels[mode]}</h4>
+              {mode === "transfer" && (
+                <>
+                  <label className="lds-label">Hand over to</label>
+                  <select className="lds-input" value={toUser} onChange={(e) => setToUser(e.target.value)}>
+                    <option value="">Choose a member</option>
+                    {members.filter((m) => m.userId !== data.handlerUserId).map((m) => (
+                      <option key={m.userId} value={m.userId}>{m.name}</option>
+                    ))}
+                  </select>
+                </>
+              )}
+              {mode === "close" && (
+                <>
+                  <label className="lds-label">Outcome</label>
+                  <select className="lds-input" value={outcome} onChange={(e) => setOutcome(e.target.value)}>
+                    {OUTCOMES.map((o) => (
+                      <option key={o} value={o}>{o.replace(/([A-Z])/g, " $1").trim()}</option>
+                    ))}
+                  </select>
+                </>
+              )}
+              <label className="lds-label">Note</label>
+              <textarea className="lds-input" maxLength={1000} placeholder={placeholders[mode]} value={text} onChange={(e) => setText(e.target.value)} />
+              <div className="lds-actions">
+                <button className="lds-btn lds-btn--primary" disabled={!canSubmit} onClick={submit}>
+                  {busy ? "Saving…" : labels[mode]}
+                </button>
+                <button className="lds-btn lds-btn--ghost" disabled={busy} onClick={cancel}>Cancel</button>
+              </div>
+            </div>
+          )}
+
+          <div className="lds-card">
+            <h4>Notes</h4>
+            <p className="lds-copy">Everything written on this customer, including earlier rounds.</p>
+            {data.notes.length === 0 ? (
+              <p className="lds-muted">No notes yet.</p>
+            ) : (
+              <div className="lds-timeline">
+                {data.notes.map((n) => (
+                  <div key={n.id} className="lds-tl-item">
+                    <div className="lds-tl-meta">{n.by} · {n.kind} · {fmtDateTime(n.at)}</div>
+                    {n.note}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="lds-card">
+            <h4>Who handled it</h4>
+            {data.history.length === 0 ? (
+              <p className="lds-muted">Nobody yet.</p>
+            ) : (
+              <div className="lds-timeline">
+                {data.history.map((h, i) => (
+                  <div key={i} className="lds-tl-item">
+                    <div className="lds-tl-meta">{fmtDateTime(h.at)} · {h.type}</div>
+                    {h.from ? `${h.from} → ` : ""}{h.to || "Pool"} <span className="lds-tl-meta">(by {h.by})</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </Sheet>
+  );
+}

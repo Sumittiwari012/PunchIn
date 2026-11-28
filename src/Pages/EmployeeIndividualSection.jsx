@@ -3,6 +3,7 @@ import PhoneOtpLogin from "./PhoneOtpLogin";
 import EmployeeHome from "./EmployeeHome";
 import EmployeeProfile from "./EmployeeProfile";
 import EmployeeAdmin from "./EmployeeAdmin";
+import EmployeeLeads from "./Leads/EmployeeLeads";
 
 const STORAGE_KEY = "punchin_employee_session";
 
@@ -42,7 +43,7 @@ function initials(name = "") {
 export default function EmployeeIndividualSection() {
   const [user, setUser] = useState(loadSession);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [view, setView] = useState("home"); // 'home' | 'profile' | 'admin'
+  const [view, setView] = useState("home"); // 'home' | 'profile' | 'leads' | 'admin'
 
   const handleAuthenticated = (profile) => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
@@ -254,6 +255,12 @@ export default function EmployeeIndividualSection() {
             >
               Profile
             </button>
+            <button
+              className={`drawer-link ${view === "leads" ? "active" : ""}`}
+              onClick={() => goTo("leads")}
+            >
+              Leads
+            </button>
             {user.isAdmin && (
               <button
                 className={`drawer-link admin ${view === "admin" ? "active" : ""}`}
@@ -272,6 +279,7 @@ export default function EmployeeIndividualSection() {
       <main className="emp-body">
         {view === "home" && <EmployeeHome user={user} />}
         {view === "profile" && <EmployeeProfile user={user} />}
+        {view === "leads" && <EmployeeLeads user={user} />}
         {view === "admin" && user.isAdmin && <EmployeeAdmin user={user} />}
       </main>
     </div>
