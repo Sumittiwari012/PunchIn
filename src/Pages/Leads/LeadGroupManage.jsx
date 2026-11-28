@@ -112,12 +112,24 @@ export function CreateGroupForm({ user, onDone, onCancel }) {
 
 /* ───────────── Bulk upload for Task leads (task is mandatory) ───────────── */
 export function BulkUploadForm({ ctx, isManager, onDone, onCancel }) {
-  const tasks = useTasks(ctx);
+  const [taskTick, setTaskTick] = useState(0);
+  const tasks = useTasks(ctx, taskTick);
   const [taskId, setTaskId] = useState("");
+  const [newTask, setNewTask] = useState("");
+  const [pendingName, setPendingName] = useState(null); // name of a task just created, to auto-select once the list reloads
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const [fb, setFb] = useState(null);
   const [errors, setErrors] = useState([]);
+
+  useEffect(() => {
+    if (!pendingName) return;
+    const t = tasks.find((x) => x.name === pendingName);
+    if (t) {
+      setTaskId(String(t.taskId));
+      setPendingName(null);
+    }
+  }, [tasks, pendingName]);
 
   if (!isManager) {
     return (
@@ -127,6 +139,23 @@ export function BulkUploadForm({ ctx, isManager, onDone, onCancel }) {
       </div>
     );
   }
+
+  const createTask = async () => {
+    const name = newTask.trim();
+    setBusy(true);
+    setFb(null);
+    try {
+      await leadApi.post("CreateTask", { ...ctx, taskName: name });
+      setNewTask("");
+      setPendingName(name);
+      setTaskTick((t) => t + 1);
+      setFb({ type: "success", text: "Task created." });
+    } catch (e) {
+      setFb({ type: "error", text: errMsg(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const submit = async () => {
     setBusy(true);
@@ -149,7 +178,7 @@ export function BulkUploadForm({ ctx, isManager, onDone, onCancel }) {
         The uploaded leads are tracked under the task you pick.
       </p>
       {tasks.length === 0 ? (
-        <p className="lds-muted">No tasks yet. Create one under Group first, then upload.</p>
+        <p className="lds-muted">No tasks yet. Create one below, then upload.</p>
       ) : (
         <>
           <label className="lds-label">Task (required)</label>
@@ -163,6 +192,19 @@ export function BulkUploadForm({ ctx, isManager, onDone, onCancel }) {
           <input className="lds-input" type="file" accept=".xlsx" onChange={(e) => setFile(e.target.files?.[0] || null)} />
         </>
       )}
+
+      <label className="lds-label">{tasks.length === 0 ? "New task" : "Or create a new task"}</label>
+      <input
+        className="lds-input"
+        maxLength={100}
+        placeholder='e.g. "Chaitra sale"'
+        value={newTask}
+        onChange={(e) => setNewTask(e.target.value)}
+      />
+      <button className="lds-btn lds-btn--ghost lds-btn--full" disabled={!newTask.trim() || busy} onClick={createTask}>
+        Create task
+      </button>
+
       <Feedback f={fb} />
       {errors.length > 0 && (
         <div className="lds-error">
