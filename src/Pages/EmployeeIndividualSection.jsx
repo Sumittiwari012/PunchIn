@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Inbox, MoreVertical, Plus, UserCheck, Users } from "lucide-react";
-import { groupApi, errMsg } from "./leadsApi";
-import { LEAD_STYLES, Sheet, useReturnFromCall } from "./LeadUi";
-import { PoolTab, LeadsTab, CustomersTab, AddLeadForm } from "./LeadLists";
-import LeadDetail from "./LeadDetail";
-import LeadMonitoring from "./LeadMonitoring";
-import { GroupTab, CreateGroupForm } from "./LeadGroupManage";
+import { groupApi, errMsg } from "./Leads/leadsApi";
+import { LEAD_STYLES, Sheet, useReturnFromCall } from "./Leads/LeadUi";
+import { PoolTab, LeadsTab, CustomersTab, AddLeadForm } from "./Leads/LeadLists";
+import LeadDetail from "./Leads/LeadDetail";
+import LeadMonitoring from "./Leads/LeadMonitoring";
+import { GroupTab, CreateGroupForm } from "./Leads/LeadGroupManage";
 
 const GROUP_KEY = "punchin_lead_group";
 
