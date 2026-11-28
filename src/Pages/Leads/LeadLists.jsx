@@ -101,7 +101,7 @@ export function PoolTab({ ctx, members, isManager, onOpen, onlyTasks = false }) 
   useEffect(() => setPage(1), [q, taskF]);
 
   const { loading, data, error, reload } = useFetch(
-    () => leadApi.get("GetPool", { ...ctx, search: q || undefined, ...taskParams(taskF), ...(onlyTasks ? { hasTask: true } : {}), page, pageSize: PAGE }),
+    () => leadApi.get("GetPool", { ...ctx, search: q || undefined, ...taskParams(taskF), hasTask: onlyTasks, page, pageSize: PAGE }),
     [ctx.groupId, q, page, taskF, onlyTasks]
   );
 
