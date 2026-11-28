@@ -1,6 +1,6 @@
 import React from "react";
 import { leadApi } from "./leadsApi";
-import { useFetch } from "./LeadUi";
+import { ProgressBar, useFetch } from "./LeadUi";
 
 function Stat({ label, value }) {
   return (
@@ -22,9 +22,9 @@ export default function LeadMonitoring({ ctx, onViewPerson }) {
     <div>
       <div className="lds-card">
         <h4>{data.scope.people > 1 ? "Your team" : "You"}</h4>
-        <p className="lds-copy">You and everyone below you in this group. Left = pool + in progress.</p>
+        <p className="lds-copy">You and everyone below you in this group. Left to do = leads waiting in All leads + in progress.</p>
         <div className="lds-stats">
-          <Stat label="In pool" value={data.pool} />
+          <Stat label="All leads" value={data.pool} />
           <Stat label="In progress" value={data.scope.inProgress} />
           <Stat label="Closed" value={data.scope.closed} />
         </div>
@@ -33,6 +33,34 @@ export default function LeadMonitoring({ ctx, onViewPerson }) {
           <Stat label="People" value={data.scope.people} />
         </div>
       </div>
+
+      {data.byTask?.length > 0 && (
+        <div className="lds-card">
+          <h4>Task progress</h4>
+          <p className="lds-copy">
+            Done = closed leads out of all leads in the task. Leads handled by people outside your team are not counted unless you manage the group.
+          </p>
+          <div className="lds-legend">
+            <span><i style={{ background: "var(--accent)" }} />Closed</span>
+            <span><i style={{ background: "var(--teal)" }} />In progress</span>
+            <span><i style={{ background: "var(--surface-raised)" }} />In All leads</span>
+          </div>
+          {data.byTask.map((t) => {
+            const pct = t.total ? Math.round((t.closed / t.total) * 100) : 0;
+            return (
+              <div key={t.taskId ?? "none"} className="lds-task-item">
+                <div className="lds-task-head">
+                  <div className="lds-row-name">{t.taskName}</div>
+                  {t.tracked ? <span className="lds-task-pct">{pct}%</span> : <span className="lds-badge lds-badge--muted">Not tracked</span>}
+                </div>
+                <ProgressBar closed={t.closed} inProgress={t.inProgress} pool={t.pool} />
+                <div className="lds-row-sub">{t.closed} of {t.total} done · {t.converted} confirmed · {t.left} left</div>
+                <div className="lds-row-sub">{t.pool} in All leads · {t.inProgress} in progress</div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       <div className="lds-card">
         <h4>My numbers</h4>

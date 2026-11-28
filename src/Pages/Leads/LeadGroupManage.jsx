@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { Upload } from "lucide-react";
 import { groupApi, leadApi, errMsg, USER_API } from "./leadsApi";
-import { Feedback, fmtDateTime, useFetch } from "./LeadUi";
+import { Feedback, TaskSelect, fmtDateTime, useFetch, useTasks } from "./LeadUi";
 
 // Everyone in the company (same endpoint EmployeesSection uses)
 function useCompanyEmployees(companyId) {
@@ -119,6 +119,8 @@ export function GroupTab({ ctx, user, group, isManager, onChanged }) {
   const [file, setFile] = useState(null);
   const [uploadResult, setUploadResult] = useState(null);
   const [fileKey, setFileKey] = useState(0);
+  const tasks = useTasks(ctx);
+  const [uploadTask, setUploadTask] = useState("");
 
   const batches = useFetch(
     () => (isManager ? leadApi.get("GetImportBatches", ctx) : Promise.resolve([])),
@@ -157,7 +159,7 @@ export function GroupTab({ ctx, user, group, isManager, onChanged }) {
     setFb(null);
     setUploadResult(null);
     try {
-      const r = await leadApi.upload({ ...ctx, file });
+      const r = await leadApi.upload({ ...ctx, file, taskId: uploadTask || null });
       setUploadResult(r);
       setFb({ type: "success", text: r.message });
       setFile(null);
@@ -197,8 +199,10 @@ export function GroupTab({ ctx, user, group, isManager, onChanged }) {
           <h4>Upload leads (Excel)</h4>
           <p className="lds-copy">
             .xlsx with a header row. A Phone / Mobile / Contact column is required; Name, Amount, Date and Invoice No are optional.
-            Uploading the same file again is safe — nothing is duplicated.
+            Pick a task to track the new leads under it. Uploading the same file again is safe — nothing is duplicated.
           </p>
+          <TaskSelect tasks={tasks} value={uploadTask} onChange={setUploadTask} noneLabel="No task (not tracked)" />
+          <label className="lds-label">File</label>
           <input
             key={fileKey}
             className="lds-input"
@@ -272,7 +276,7 @@ export function GroupTab({ ctx, user, group, isManager, onChanged }) {
                 <div className="lds-row-main">
                   <div className="lds-row-name">{u.fileName}</div>
                   <div className="lds-row-sub">
-                    {fmtDateTime(u.uploadedAt)} · {u.uploadedBy}
+                    {fmtDateTime(u.uploadedAt)} · {u.uploadedBy}{u.taskName ? ` · ${u.taskName}` : ""}
                   </div>
                   <div className="lds-row-sub">
                     +{u.customersAdded} customers · +{u.purchasesAdded} purchases · {u.duplicateRowsSkipped} dup · {u.invalidRows} invalid

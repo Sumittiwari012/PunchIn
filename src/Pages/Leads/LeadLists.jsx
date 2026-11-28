@@ -1,15 +1,17 @@
 import React, { useEffect, useState } from "react";
 import { leadApi, errMsg } from "./leadsApi";
-import { Feedback, LeadRow, Pager, inr, useDebounced, useFetch } from "./LeadUi";
+import { Feedback, LeadRow, Pager, SearchBox, TaskFilter, TaskSelect, inr, taskParams, useDebounced, useFetch, useTasks } from "./LeadUi";
 
 const PAGE = 20;
 
-/* ───────────── Add one lead to the pool ───────────── */
-function AddLeadForm({ ctx, onDone, onCancel }) {
+/* ───────────── Add one lead (opened from the floating + button) ───────────── */
+export function AddLeadForm({ ctx, onDone, onCancel }) {
   const [f, setF] = useState({ name: "", phone: "", amount: "", date: "", reference: "", note: "" });
   const [busy, setBusy] = useState(false);
   const [fb, setFb] = useState(null);
   const [dupId, setDupId] = useState(null); // existing closed customer that can be re-queued
+  const tasks = useTasks(ctx);
+  const [taskId, setTaskId] = useState("");
   const set = (k) => (e) => setF((s) => ({ ...s, [k]: e.target.value }));
   const hasPurchase = f.amount !== "";
 
@@ -18,7 +20,7 @@ function AddLeadForm({ ctx, onDone, onCancel }) {
     setFb(null);
     setDupId(null);
     try {
-      const r = await leadApi.post("AddLead", {
+      await leadApi.post("AddLead", {
         ...ctx,
         name: f.name.trim() || null,
         phone: f.phone.trim(),
@@ -26,8 +28,9 @@ function AddLeadForm({ ctx, onDone, onCancel }) {
         purchaseDate: hasPurchase && f.date ? f.date : null,
         reference: hasPurchase && f.reference.trim() ? f.reference.trim() : null,
         note: f.note.trim() || null,
+        taskId: taskId ? Number(taskId) : null,
       });
-      onDone(r.message);
+      onDone("Lead added to All leads.");
     } catch (e) {
       const d = e.response?.data;
       setFb({ type: "error", text: errMsg(e) });
@@ -40,8 +43,8 @@ function AddLeadForm({ ctx, onDone, onCancel }) {
   const requeue = async () => {
     setBusy(true);
     try {
-      const r = await leadApi.post("RequeueCustomers", { ...ctx, customerIds: [dupId] });
-      if (r.addedToPool > 0) onDone("Added back to the pool.");
+      const r = await leadApi.post("RequeueCustomers", { ...ctx, customerIds: [dupId], taskId: taskId ? Number(taskId) : undefined });
+      if (r.addedToPool > 0) onDone("Added back to All leads.");
       else setFb({ type: "error", text: "Could not re-queue (not allowed, or the customer already has an open lead)." });
     } catch (e) {
       setFb({ type: "error", text: errMsg(e) });
@@ -51,13 +54,15 @@ function AddLeadForm({ ctx, onDone, onCancel }) {
   };
 
   return (
-    <div className="lds-card" style={{ marginTop: 12 }}>
-      <h4>Add a lead to the pool</h4>
-      <p className="lds-copy">Anyone in the group can claim it. A phone number that is already in this group is not added twice.</p>
+    <div>
+      <p className="lds-copy">
+        The lead goes into All leads, where anyone in the group can claim it. A phone number that is already in this group is not added twice.
+      </p>
       <label className="lds-label">Mobile number</label>
-      <input className="lds-input" inputMode="tel" maxLength={15} placeholder="10-digit number" value={f.phone} onChange={set("phone")} />
+      <input className="lds-input" inputMode="tel" maxLength={15} placeholder="10-digit number" value={f.phone} onChange={set("phone")} autoFocus />
       <label className="lds-label">Name (optional)</label>
       <input className="lds-input" maxLength={200} value={f.name} onChange={set("name")} />
+      <TaskSelect tasks={tasks} value={taskId} onChange={setTaskId} />
       <label className="lds-label">Purchase amount (optional)</label>
       <input className="lds-input" type="number" min="0" inputMode="decimal" value={f.amount} onChange={set("amount")} />
       {hasPurchase && (
@@ -73,7 +78,7 @@ function AddLeadForm({ ctx, onDone, onCancel }) {
       <Feedback f={fb} />
       <div className="lds-actions">
         <button className="lds-btn lds-btn--primary" disabled={busy || f.phone.replace(/\D/g, "").length < 10} onClick={submit}>
-          {busy ? "Saving…" : "Add to pool"}
+          {busy ? "Saving…" : "Add lead"}
         </button>
         {dupId && (
           <button className="lds-btn lds-btn--ghost" disabled={busy} onClick={requeue}>Re-queue existing</button>
@@ -84,7 +89,7 @@ function AddLeadForm({ ctx, onDone, onCancel }) {
   );
 }
 
-/* ───────────── Pool: claim, or (managers) hand leads to someone ───────────── */
+/* ───────────── All leads: claim, or (managers) hand leads to someone ───────────── */
 export function PoolTab({ ctx, members, isManager, onOpen }) {
   const [search, setSearch] = useState("");
   const q = useDebounced(search);
@@ -94,13 +99,14 @@ export function PoolTab({ ctx, members, isManager, onOpen }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [fb, setFb] = useState(null);
-  const [adding, setAdding] = useState(false);
+  const tasks = useTasks(ctx);
+  const [taskF, setTaskF] = useState("");
 
-  useEffect(() => setPage(1), [q]);
+  useEffect(() => setPage(1), [q, taskF]);
 
   const { loading, data, error, reload } = useFetch(
-    () => leadApi.get("GetPool", { ...ctx, search: q || undefined, page, pageSize: PAGE }),
-    [ctx.groupId, q, page]
+    () => leadApi.get("GetPool", { ...ctx, search: q || undefined, ...taskParams(taskF), page, pageSize: PAGE }),
+    [ctx.groupId, q, page, taskF]
   );
 
   const claim = async (leadId) => {
@@ -141,26 +147,13 @@ export function PoolTab({ ctx, members, isManager, onOpen }) {
 
   return (
     <div>
-      <div className="lds-top" style={{ marginBottom: 0 }}>
-        <input className="lds-input" style={{ flex: 1 }} placeholder="Search name or number…" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <button className="lds-btn lds-btn--ghost" onClick={() => setAdding((v) => !v)}>Add lead</button>
-      </div>
-      {adding && (
-        <AddLeadForm
-          ctx={ctx}
-          onCancel={() => setAdding(false)}
-          onDone={(message) => {
-            setAdding(false);
-            setFb({ type: "success", text: message });
-            reload();
-          }}
-        />
-      )}
+      <SearchBox value={search} onChange={setSearch} />
+      <TaskFilter tasks={tasks} value={taskF} onChange={setTaskF} />
       <Feedback f={fb} />
       {error && <p className="lds-error">{error}</p>}
 
       {isManager && selected.length > 0 && (
-        <div className="lds-card" style={{ marginTop: 12 }}>
+        <div className="lds-card">
           <h4>Hand {selected.length} lead(s) to…</h4>
           <select className="lds-input" value={assignTo} onChange={(e) => setAssignTo(e.target.value)}>
             <option value="">Choose a member</option>
@@ -175,11 +168,11 @@ export function PoolTab({ ctx, members, isManager, onOpen }) {
         </div>
       )}
 
-      <div style={{ marginTop: 12 }}>
+      <div>
         {loading && !data ? (
-          <p className="lds-muted">Loading pool…</p>
+          <p className="lds-muted">Loading…</p>
         ) : items.length === 0 ? (
-          <p className="lds-muted">The pool is empty.</p>
+          <p className="lds-muted">No leads here yet. Tap + to add one.</p>
         ) : (
           items.map((it) => (
             <LeadRow
@@ -208,8 +201,10 @@ export function LeadsTab({ ctx, mode, members, onOpen, onCall, presetHandler, on
   const q = useDebounced(search);
   const [page, setPage] = useState(1);
   const [handler, setHandler] = useState(presetHandler ? String(presetHandler) : "");
+  const tasks = useTasks(ctx);
+  const [taskF, setTaskF] = useState("");
 
-  useEffect(() => setPage(1), [q, status, handler]);
+  useEffect(() => setPage(1), [q, status, handler, taskF]);
   useEffect(() => {
     if (presetHandler) setHandler(String(presetHandler));
   }, [presetHandler]);
@@ -222,15 +217,18 @@ export function LeadsTab({ ctx, mode, members, onOpen, onCall, presetHandler, on
         status,
         search: q || undefined,
         handlerUserId: mode === "team" && handler ? Number(handler) : undefined,
+        ...taskParams(taskF),
         page,
         pageSize: PAGE,
       }),
-    [ctx.groupId, path, status, q, page, handler]
+    [ctx.groupId, path, status, q, page, handler, taskF]
   );
   const items = data?.items || [];
 
   return (
     <div>
+      <SearchBox value={search} onChange={setSearch} />
+      <TaskFilter tasks={tasks} value={taskF} onChange={setTaskF} />
       <div className="lds-chips">
         {["InProgress", "Closed"].map((s) => (
           <button key={s} className={`lds-chip ${status === s ? "lds-chip--active" : ""}`} onClick={() => setStatus(s)}>
@@ -254,14 +252,13 @@ export function LeadsTab({ ctx, mode, members, onOpen, onCall, presetHandler, on
           ))}
         </select>
       )}
-      <input className="lds-input" placeholder="Search name or number…" value={search} onChange={(e) => setSearch(e.target.value)} />
       {error && <p className="lds-error">{error}</p>}
 
-      <div style={{ marginTop: 12 }}>
+      <div>
         {loading && !data ? (
           <p className="lds-muted">Loading…</p>
         ) : items.length === 0 ? (
-          <p className="lds-muted">{mode === "mine" ? "Nothing here yet. Claim a lead from the Pool." : "No leads to show."}</p>
+          <p className="lds-muted">{mode === "mine" ? "Nothing here yet. Claim a lead from All leads." : "No leads to show."}</p>
         ) : (
           items.map((it) => <LeadRow key={it.leadId} item={it} onOpen={() => onOpen(it.leadId)} onCall={onCall} />)
         )}
@@ -306,7 +303,7 @@ export function CustomersTab({ ctx }) {
     setFb(null);
     try {
       const r = await leadApi.post("RequeueCustomers", { ...ctx, customerIds: [customerId] });
-      setFb({ type: r.addedToPool > 0 ? "success" : "error", text: r.addedToPool > 0 ? "Added back to the pool." : "Could not re-queue (already open, or you are not allowed)." });
+      setFb({ type: r.addedToPool > 0 ? "success" : "error", text: r.addedToPool > 0 ? "Added back to All leads." : "Could not re-queue (already open, or you are not allowed)." });
       reload();
     } catch (e) {
       setFb({ type: "error", text: errMsg(e) });
@@ -324,6 +321,7 @@ export function CustomersTab({ ctx }) {
 
   return (
     <div>
+      <SearchBox value={search} onChange={setSearch} placeholder="Search customers…" />
       <div className="lds-chips">
         {chips.map(([v, label]) => (
           <button key={v} className={`lds-chip ${type === v ? "lds-chip--active" : ""}`} onClick={() => setType(v)}>
@@ -331,15 +329,12 @@ export function CustomersTab({ ctx }) {
           </button>
         ))}
       </div>
-      <div className="lds-top">
-        <input className="lds-input" placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <select className="lds-input" style={{ maxWidth: 130 }} value={sort} onChange={(e) => setSort(e.target.value)}>
-          <option value="recent">Recent</option>
-          <option value="purchases">Most purchases</option>
-          <option value="amount">Highest amount</option>
-          <option value="name">Name</option>
-        </select>
-      </div>
+      <select className="lds-input" style={{ marginBottom: 10 }} value={sort} onChange={(e) => setSort(e.target.value)}>
+        <option value="recent">Sort: Recent</option>
+        <option value="purchases">Sort: Most purchases</option>
+        <option value="amount">Sort: Highest amount</option>
+        <option value="name">Sort: Name</option>
+      </select>
       <Feedback f={fb} />
       {error && <p className="lds-error">{error}</p>}
 
@@ -362,7 +357,7 @@ export function CustomersTab({ ctx }) {
               }
             />
             {openId === c.customerId && (
-              <div className="lds-card" style={{ marginTop: -4 }}>
+              <div className="lds-card" style={{ marginTop: 8 }}>
                 {purchases === null ? (
                   <p className="lds-muted">Loading purchases…</p>
                 ) : purchases.length === 0 ? (

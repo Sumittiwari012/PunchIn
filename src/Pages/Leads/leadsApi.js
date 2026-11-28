@@ -14,13 +14,14 @@ const make = (base) => ({
 
 export const leadApi = {
   ...make(LEAD),
-  // multipart/form-data: companyId, groupId, userId, file
-  upload: ({ companyId, groupId, userId, file }) => {
+  // multipart/form-data: companyId, groupId, userId, file, taskId (optional)
+  upload: ({ companyId, groupId, userId, file, taskId }) => {
     const fd = new FormData();
     fd.append("companyId", companyId);
     fd.append("groupId", groupId);
     fd.append("userId", userId);
     fd.append("file", file);
+    if (taskId) fd.append("taskId", taskId);
     return axios.post(`${LEAD}/ImportLeads`, fd).then((r) => r.data);
   },
 };

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { leadApi, errMsg } from "./leadsApi";
-import { CallButtons, Feedback, Sheet, fmtDateTime, inr, useFetch, useReturnFromCall } from "./LeadUi";
+import { CallButtons, Feedback, Sheet, TaskSelect, fmtDateTime, inr, useFetch, useReturnFromCall, useTasks } from "./LeadUi";
 
 const OUTCOMES = ["Confirm", "NotInterested", "NoResponse", "WrongNumber", "Other"];
 const CALL_RESULTS = [
@@ -24,6 +24,8 @@ export default function LeadDetail({ ctx, leadId, members, onClose, onChanged, a
   const [callResult, setCallResult] = useState(CALL_RESULTS[0]);
   const [busy, setBusy] = useState(false);
   const [fb, setFb] = useState(null);
+  const tasks = useTasks(ctx);
+  const [taskSel, setTaskSel] = useState("");
 
   // opened straight from a Call button on a list row: ask how the call went
   useEffect(() => {
@@ -57,8 +59,36 @@ export default function LeadDetail({ ctx, leadId, members, onClose, onChanged, a
     }
   };
 
+  const saveTask = async () => {
+    setBusy(true);
+    setFb(null);
+    try {
+      const r = await leadApi.post("SetLeadTask", { ...ctx, leadIds: [leadId], taskId: taskSel ? Number(taskSel) : null });
+      if (r.changed > 0) {
+        setFb({ type: "success", text: taskSel ? "Task updated." : "Task removed." });
+        cancel();
+        reload();
+        onChanged?.();
+      } else if (r.skippedNotAllowed > 0) {
+        setFb({ type: "error", text: "You are not allowed to change the task of this lead." });
+      } else {
+        setFb({ type: "success", text: "Nothing to change." });
+      }
+    } catch (e) {
+      setFb({ type: "error", text: errMsg(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openTask = () => {
+    setTaskSel(data?.taskId ? String(data.taskId) : "");
+    setMode("task");
+  };
+
   const submit = () => {
     const note = text.trim();
+    if (mode === "task") return saveTask();
     if (mode === "note") return run("AddNote", { note });
     if (mode === "call") return run("AddNote", { note: note ? `Call: ${callResult}. ${note}` : `Call: ${callResult}` });
     if (mode === "transfer") return run("TransferLead", { toUserId: Number(toUser), note });
@@ -67,16 +97,16 @@ export default function LeadDetail({ ctx, leadId, members, onClose, onChanged, a
     if (mode === "reopen") return run("ReopenLead", { note });
   };
 
-  const needsNote = mode !== "close" && mode !== "call";
+  const needsNote = mode !== "close" && mode !== "call" && mode !== "task";
   const canSubmit = !busy && (!needsNote || text.trim()) && (mode !== "transfer" || toUser);
 
   const claim = () => run("ClaimLead", {});
-  const labels = { call: "Save call note", note: "Add note", transfer: "Hand over", release: "Back to pool", close: "Close lead", reopen: "Reopen" };
+  const labels = { call: "Save call note", note: "Add note", transfer: "Hand over", release: "Back to All leads", close: "Close lead", reopen: "Reopen", task: "Save task" };
   const placeholders = {
     call: "Anything to remember? (optional)",
     note: "What happened on this lead?",
     transfer: "Handover note — where did you stop? (required)",
-    release: "Why is it going back to the pool? (required)",
+    release: "Why is it going back to All leads? (required)",
     close: "Closing note (optional)",
     reopen: "Why is it being reopened? (required)",
   };
@@ -93,9 +123,10 @@ export default function LeadDetail({ ctx, leadId, members, onClose, onChanged, a
             <div className="lds-row-sub">{data.customer.phone}</div>
             <div className="lds-badges">
               {data.customer.isNew && <span className="lds-badge lds-badge--teal">New customer</span>}
-              <span className="lds-badge">{data.status === "InProgress" ? "In progress" : data.status}</span>
+              <span className="lds-badge">{data.status === "InProgress" ? "In progress" : data.status === "Pool" ? "All leads" : data.status}</span>
               {data.outcome && <span className="lds-badge">{data.outcome}</span>}
               {data.handler && <span className="lds-badge lds-badge--muted">Handler: {data.handler}</span>}
+              {data.task && <span className="lds-badge lds-badge--task">{data.task}</span>}
             </div>
             <div className="lds-row-sub" style={{ marginTop: 8 }}>
               {data.customer.purchaseCount} purchase(s) · {inr(data.customer.totalAmount)}
@@ -116,16 +147,22 @@ export default function LeadDetail({ ctx, leadId, members, onClose, onChanged, a
           <Feedback f={fb} />
 
           {!mode && data.status === "Pool" && (
-            <button className="lds-btn lds-btn--primary lds-btn--full" disabled={busy} onClick={claim}>
-              Claim this lead
-            </button>
+            <>
+              <button className="lds-btn lds-btn--primary lds-btn--full" disabled={busy} onClick={claim}>
+                Claim this lead
+              </button>
+              <button className="lds-btn lds-btn--ghost lds-btn--full" disabled={busy} onClick={openTask}>
+                {data.task ? "Change task" : "Set task"}
+              </button>
+            </>
           )}
           {!mode && data.status === "InProgress" && (
             <div className="lds-actions">
               <button className="lds-btn lds-btn--primary" onClick={() => setMode("note")}>Add note</button>
               <button className="lds-btn lds-btn--ghost" onClick={() => setMode("call")}>Log call</button>
               <button className="lds-btn lds-btn--ghost" onClick={() => setMode("transfer")}>Hand over</button>
-              <button className="lds-btn lds-btn--ghost" onClick={() => setMode("release")}>Back to pool</button>
+              <button className="lds-btn lds-btn--ghost" onClick={() => setMode("release")}>Back to All leads</button>
+              <button className="lds-btn lds-btn--ghost" onClick={openTask}>{data.task ? "Change task" : "Set task"}</button>
               <button className="lds-btn lds-btn--danger" onClick={() => setMode("close")}>Close</button>
             </div>
           )}
@@ -148,6 +185,7 @@ export default function LeadDetail({ ctx, leadId, members, onClose, onChanged, a
                   </select>
                 </>
               )}
+              {mode === "task" && <TaskSelect tasks={tasks} value={taskSel} onChange={setTaskSel} />}
               {mode === "transfer" && (
                 <>
                   <label className="lds-label">Hand over to</label>
@@ -169,8 +207,12 @@ export default function LeadDetail({ ctx, leadId, members, onClose, onChanged, a
                   </select>
                 </>
               )}
-              <label className="lds-label">Note</label>
-              <textarea className="lds-input" maxLength={1000} placeholder={placeholders[mode]} value={text} onChange={(e) => setText(e.target.value)} />
+              {mode !== "task" && (
+                <>
+                  <label className="lds-label">Note</label>
+                  <textarea className="lds-input" maxLength={1000} placeholder={placeholders[mode]} value={text} onChange={(e) => setText(e.target.value)} />
+                </>
+              )}
               <div className="lds-actions">
                 <button className="lds-btn lds-btn--primary" disabled={!canSubmit} onClick={submit}>
                   {busy ? "Saving…" : labels[mode]}
