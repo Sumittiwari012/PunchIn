@@ -110,6 +110,78 @@ export function CreateGroupForm({ user, onDone, onCancel }) {
   );
 }
 
+/* ───────────── Bulk upload for Task leads (task is mandatory) ───────────── */
+export function BulkUploadForm({ ctx, isManager, onDone, onCancel }) {
+  const tasks = useTasks(ctx);
+  const [taskId, setTaskId] = useState("");
+  const [file, setFile] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [fb, setFb] = useState(null);
+  const [errors, setErrors] = useState([]);
+
+  if (!isManager) {
+    return (
+      <div>
+        <p className="lds-copy">Only group managers can upload leads in bulk.</p>
+        <button className="lds-btn lds-btn--ghost lds-btn--full" onClick={onCancel}>Close</button>
+      </div>
+    );
+  }
+
+  const submit = async () => {
+    setBusy(true);
+    setFb(null);
+    setErrors([]);
+    try {
+      const r = await leadApi.upload({ ...ctx, file, taskId });
+      onDone(r.message || "Leads uploaded.");
+    } catch (e) {
+      setFb({ type: "error", text: errMsg(e) });
+      setErrors(e.response?.data?.errors || []);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div>
+      <p className="lds-copy">
+        .xlsx with a header row. A Phone / Mobile / Contact column is required; Name, Amount, Date and Invoice No are optional.
+        The uploaded leads are tracked under the task you pick.
+      </p>
+      {tasks.length === 0 ? (
+        <p className="lds-muted">No tasks yet. Create one under Group first, then upload.</p>
+      ) : (
+        <>
+          <label className="lds-label">Task (required)</label>
+          <select className="lds-input" value={taskId} onChange={(e) => setTaskId(e.target.value)}>
+            <option value="">Choose a task</option>
+            {tasks.map((t) => (
+              <option key={t.taskId} value={t.taskId}>{t.name}</option>
+            ))}
+          </select>
+          <label className="lds-label">File</label>
+          <input className="lds-input" type="file" accept=".xlsx" onChange={(e) => setFile(e.target.files?.[0] || null)} />
+        </>
+      )}
+      <Feedback f={fb} />
+      {errors.length > 0 && (
+        <div className="lds-error">
+          {errors.slice(0, 8).map((m, i) => (
+            <div key={i}>{m}</div>
+          ))}
+        </div>
+      )}
+      <div className="lds-actions">
+        <button className="lds-btn lds-btn--primary" disabled={!taskId || !file || busy} onClick={submit}>
+          <Upload size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+          {busy ? "Uploading…" : "Upload"}
+        </button>
+        <button className="lds-btn lds-btn--ghost" disabled={busy} onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
 /* ───────────── Group tab: members, upload, settings ───────────── */
 export function GroupTab({ ctx, user, group, isManager, onChanged, onDeleted }) {
   const { list, loading: empLoading } = useCompanyEmployees(user.companyId);

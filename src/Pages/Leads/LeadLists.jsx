@@ -144,7 +144,7 @@ export function PoolTab({ ctx, members, isManager, onOpen, onlyTasks = false }) 
   return (
     <div>
       <SearchBox value={search} onChange={setSearch} />
-      {onlyTasks && <TaskFilter tasks={tasks} value={taskF} onChange={setTaskF} />}
+      {onlyTasks && <TaskFilter tasks={tasks} value={taskF} onChange={setTaskF} allowNone={false} />}
       <Feedback f={fb} />
       {error && <p className="lds-error">{error}</p>}
 
@@ -168,7 +168,7 @@ export function PoolTab({ ctx, members, isManager, onOpen, onlyTasks = false }) 
         {loading && !data ? (
           <p className="lds-muted">Loading…</p>
         ) : items.length === 0 ? (
-          <p className="lds-muted">{onlyTasks ? "No task leads waiting. Create a task and tag leads with it." : "No leads here yet. Tap + to add one."}</p>
+          <p className="lds-muted">{onlyTasks ? "No task leads waiting. Tap + to upload leads under a task." : "No leads here yet. Tap + to add one."}</p>
         ) : (
           items.map((it) => (
             <LeadRow

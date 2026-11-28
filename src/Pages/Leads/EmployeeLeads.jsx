@@ -5,7 +5,7 @@ import { LEAD_STYLES, Sheet, useReturnFromCall } from "./LeadUi";
 import { PoolTab, LeadsTab, CustomersTab, AddLeadForm } from "./LeadLists";
 import LeadDetail from "./LeadDetail";
 import LeadMonitoring from "./LeadMonitoring";
-import { GroupTab, CreateGroupForm } from "./LeadGroupManage";
+import { GroupTab, CreateGroupForm, BulkUploadForm } from "./LeadGroupManage";
 
 const GROUP_KEY = "punchin_lead_group";
 
@@ -278,7 +278,7 @@ export default function EmployeeLeads({ user }) {
 
         {/* ── floating + : add a lead ── */}
         {showFab && (
-          <button className="lds-fab" onClick={() => setAdding(true)} aria-label="Add a lead">
+          <button className="lds-fab" onClick={() => setAdding(true)} aria-label={tab === "task" ? "Upload task leads" : "Add a lead"}>
             <Plus size={26} />
           </button>
         )}
@@ -305,18 +305,32 @@ export default function EmployeeLeads({ user }) {
       </div>
 
       {adding && (
-        <Sheet title="New lead" onClose={() => setAdding(false)}>
-          <AddLeadForm
-            ctx={ctx}
-            onCancel={() => setAdding(false)}
-            onDone={(message) => {
-              setAdding(false);
-              showToast(message);
-              setTab("all");
-              setRefresh((n) => n + 1);
-              loadGroups();
-            }}
-          />
+        <Sheet title={tab === "task" ? "Upload task leads" : "New lead"} onClose={() => setAdding(false)}>
+          {tab === "task" ? (
+            <BulkUploadForm
+              ctx={ctx}
+              isManager={isManager}
+              onCancel={() => setAdding(false)}
+              onDone={(message) => {
+                setAdding(false);
+                showToast(message);
+                setRefresh((n) => n + 1);
+                loadGroups();
+              }}
+            />
+          ) : (
+            <AddLeadForm
+              ctx={ctx}
+              onCancel={() => setAdding(false)}
+              onDone={(message) => {
+                setAdding(false);
+                showToast(message);
+                setTab("all");
+                setRefresh((n) => n + 1);
+                loadGroups();
+              }}
+            />
+          )}
         </Sheet>
       )}
 
