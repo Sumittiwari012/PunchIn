@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ArrowLeft, Inbox, ListChecks, MoreVertical, Plus, UserCheck, Users } from "lucide-react";
 import { groupApi, errMsg } from "./leadsApi";
 import { LEAD_STYLES, Sheet, useReturnFromCall } from "./LeadUi";
-import { PoolTab, LeadsTab, CustomersTab, AddLeadForm } from "./LeadLists";
+import { PoolTab, LeadsTab, CustomersTab, AddLeadForm, TaskLeadsTab } from "./LeadLists";
 import LeadDetail from "./LeadDetail";
 import LeadMonitoring from "./LeadMonitoring";
 import { GroupTab, CreateGroupForm, BulkUploadForm } from "./LeadGroupManage";
@@ -44,6 +44,7 @@ export default function EmployeeLeads({ user }) {
   const [creating, setCreating] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [taskSel, setTaskSel] = useState(null); // Task leads: the task that is open ({ id, name }) or null = task list
   const [uploading, setUploading] = useState(false); // Task leads: upload sheet (create task + upload)
   const [toast, setToast] = useState(null);
   const [openLeadId, setOpenLeadId] = useState(null);
@@ -137,6 +138,7 @@ export default function EmployeeLeads({ user }) {
     setGroupId(id);
     setTab("all");
     setTeamHandler(null);
+    setTaskSel(null);
   };
   const newGroup = () => {
     setMenuOpen(false);
@@ -239,7 +241,9 @@ export default function EmployeeLeads({ user }) {
                 <div key={`${groupId}-${refresh}`}>
                   {tab === "all" && <PoolTab ctx={ctx} members={members} isManager={isManager} onOpen={setOpenLeadId} />}
                   {tab === "mine" && <LeadsTab ctx={ctx} mode="mine" members={members} onOpen={setOpenLeadId} onCall={onCall} />}
-                  {tab === "task" && <PoolTab ctx={ctx} members={members} isManager={isManager} onOpen={setOpenLeadId} onlyTasks />}
+                  {tab === "task" && (
+                    <TaskLeadsTab ctx={ctx} members={members} isManager={isManager} onOpen={setOpenLeadId} selected={taskSel} onSelect={setTaskSel} />
+                  )}
                   {tab === "team" && (
                     <LeadsTab
                       ctx={ctx}

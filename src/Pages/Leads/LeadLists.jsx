@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { ArrowLeft, ChevronRight } from "lucide-react";
 import { leadApi, errMsg } from "./leadsApi";
 import { Feedback, LeadRow, LoadMore, SearchBox, TaskFilter, inr, taskParams, useDebounced, useInfinite, useTasks } from "./LeadUi";
 
@@ -86,7 +87,7 @@ export function AddLeadForm({ ctx, onDone, onCancel }) {
 }
 
 /* ───────────── All leads: claim, or (managers) hand leads to someone ───────────── */
-export function PoolTab({ ctx, members, isManager, onOpen, onlyTasks = false }) {
+export function PoolTab({ ctx, members, isManager, onOpen, onlyTasks = false, taskId = "" }) {
   const [search, setSearch] = useState("");
   const q = useDebounced(search);
   const [selected, setSelected] = useState([]);
@@ -94,12 +95,10 @@ export function PoolTab({ ctx, members, isManager, onOpen, onlyTasks = false }) 
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [fb, setFb] = useState(null);
-  const tasks = useTasks(ctx);
-  const [taskF, setTaskF] = useState("");
 
   const { items, loading, loadingMore, hasMore, loadMore, error, reload } = useInfinite(
-    (page) => leadApi.get("GetPool", { ...ctx, search: q || undefined, ...taskParams(taskF), hasTask: onlyTasks, page, pageSize: PAGE }),
-    [ctx.groupId, q, taskF, onlyTasks]
+    (page) => leadApi.get("GetPool", { ...ctx, search: q || undefined, ...taskParams(taskId), hasTask: onlyTasks, page, pageSize: PAGE }),
+    [ctx.groupId, q, taskId, onlyTasks]
   );
 
   const claim = async (leadId) => {
@@ -140,7 +139,6 @@ export function PoolTab({ ctx, members, isManager, onOpen, onlyTasks = false }) 
   return (
     <div>
       <SearchBox value={search} onChange={setSearch} />
-      {onlyTasks && <TaskFilter tasks={tasks} value={taskF} onChange={setTaskF} allowNone={false} />}
       <Feedback f={fb} />
       {error && <p className="lds-error">{error}</p>}
 
@@ -182,6 +180,40 @@ export function PoolTab({ ctx, members, isManager, onOpen, onlyTasks = false }) 
         )}
       </div>
       <LoadMore hasMore={hasMore} loading={loadingMore} onMore={loadMore} />
+    </div>
+  );
+}
+
+/* ───────────── Task leads: "All tasks" and each task listed one under the other.
+   Tap one to load its leads; the back button returns to this list. ───────────── */
+export function TaskLeadsTab({ ctx, members, isManager, onOpen, selected, onSelect }) {
+  const tasks = useTasks(ctx);
+
+  if (selected) {
+    return (
+      <div>
+        <button className="lds-btn lds-btn--ghost lds-btn--sm" style={{ marginBottom: 10 }} onClick={() => onSelect(null)}>
+          <ArrowLeft size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+          Task leads
+        </button>
+        <h4 style={{ margin: "0 0 10px" }}>{selected.name}</h4>
+        <PoolTab ctx={ctx} members={members} isManager={isManager} onOpen={onOpen} onlyTasks taskId={selected.id} />
+      </div>
+    );
+  }
+
+  const rows = [{ id: "", name: "All tasks" }, ...tasks.map((t) => ({ id: String(t.taskId), name: t.name }))];
+  return (
+    <div>
+      {tasks.length === 0 && <p className="lds-muted">No tasks yet. Tap + to create a task and upload its leads.</p>}
+      {rows.map((r) => (
+        <div key={r.id || "all"} className="lds-row lds-row--click" onClick={() => onSelect(r)}>
+          <div className="lds-row-main">
+            <div className="lds-row-name">{r.name}</div>
+          </div>
+          <ChevronRight size={18} />
+        </div>
+      ))}
     </div>
   );
 }
