@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { leadApi, errMsg } from "./leadsApi";
-import { Feedback, LeadRow, Pager, SearchBox, TaskFilter, inr, taskParams, useDebounced, useFetch, useTasks } from "./LeadUi";
+import { Feedback, LeadRow, LoadMore, SearchBox, TaskFilter, inr, taskParams, useDebounced, useInfinite, useTasks } from "./LeadUi";
 
 const PAGE = 20;
 
@@ -89,7 +89,6 @@ export function AddLeadForm({ ctx, onDone, onCancel }) {
 export function PoolTab({ ctx, members, isManager, onOpen, onlyTasks = false }) {
   const [search, setSearch] = useState("");
   const q = useDebounced(search);
-  const [page, setPage] = useState(1);
   const [selected, setSelected] = useState([]);
   const [assignTo, setAssignTo] = useState("");
   const [note, setNote] = useState("");
@@ -98,11 +97,9 @@ export function PoolTab({ ctx, members, isManager, onOpen, onlyTasks = false }) 
   const tasks = useTasks(ctx);
   const [taskF, setTaskF] = useState("");
 
-  useEffect(() => setPage(1), [q, taskF]);
-
-  const { loading, data, error, reload } = useFetch(
-    () => leadApi.get("GetPool", { ...ctx, search: q || undefined, ...taskParams(taskF), hasTask: onlyTasks, page, pageSize: PAGE }),
-    [ctx.groupId, q, page, taskF, onlyTasks]
+  const { items, loading, loadingMore, hasMore, loadMore, error, reload } = useInfinite(
+    (page) => leadApi.get("GetPool", { ...ctx, search: q || undefined, ...taskParams(taskF), hasTask: onlyTasks, page, pageSize: PAGE }),
+    [ctx.groupId, q, taskF, onlyTasks]
   );
 
   const claim = async (leadId) => {
@@ -139,7 +136,6 @@ export function PoolTab({ ctx, members, isManager, onOpen, onlyTasks = false }) 
   };
 
   const toggle = (id) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
-  const items = data?.items || [];
 
   return (
     <div>
@@ -165,7 +161,7 @@ export function PoolTab({ ctx, members, isManager, onOpen, onlyTasks = false }) 
       )}
 
       <div>
-        {loading && !data ? (
+        {loading && items.length === 0 ? (
           <p className="lds-muted">Loading…</p>
         ) : items.length === 0 ? (
           <p className="lds-muted">{onlyTasks ? "No task leads waiting. Tap + to upload leads under a task." : "No leads here yet. Tap + to add one."}</p>
@@ -185,7 +181,7 @@ export function PoolTab({ ctx, members, isManager, onOpen, onlyTasks = false }) 
           ))
         )}
       </div>
-      <Pager page={page} pageSize={PAGE} total={data?.total} onPage={setPage} />
+      <LoadMore hasMore={hasMore} loading={loadingMore} onMore={loadMore} />
     </div>
   );
 }
@@ -196,19 +192,17 @@ export function LeadsTab({ ctx, mode, members, onOpen, onCall, presetHandler, on
   const [status, setStatus] = useState("InProgress");
   const [search, setSearch] = useState("");
   const q = useDebounced(search);
-  const [page, setPage] = useState(1);
   const [handler, setHandler] = useState(presetHandler ? String(presetHandler) : "");
   const tasks = useTasks(ctx);
   const [taskF, setTaskF] = useState("");
 
-  useEffect(() => setPage(1), [q, status, handler, taskF]);
   useEffect(() => {
     if (presetHandler) setHandler(String(presetHandler));
   }, [presetHandler]);
 
   const path = mode === "team" ? "GetTeamLeads" : "GetMyLeads";
-  const { loading, data, error } = useFetch(
-    () =>
+  const { items, loading, loadingMore, hasMore, loadMore, error } = useInfinite(
+    (page) =>
       leadApi.get(path, {
         ...ctx,
         status,
@@ -218,9 +212,8 @@ export function LeadsTab({ ctx, mode, members, onOpen, onCall, presetHandler, on
         page,
         pageSize: PAGE,
       }),
-    [ctx.groupId, mode, path, status, q, page, handler, taskF]
+    [ctx.groupId, mode, path, status, q, handler, taskF]
   );
-  const items = data?.items || [];
 
   return (
     <div>
@@ -252,7 +245,7 @@ export function LeadsTab({ ctx, mode, members, onOpen, onCall, presetHandler, on
       {error && <p className="lds-error">{error}</p>}
 
       <div>
-        {loading && !data ? (
+        {loading && items.length === 0 ? (
           <p className="lds-muted">Loading…</p>
         ) : items.length === 0 ? (
           <p className="lds-muted">
@@ -262,7 +255,7 @@ export function LeadsTab({ ctx, mode, members, onOpen, onCall, presetHandler, on
           items.map((it) => <LeadRow key={it.leadId} item={it} onOpen={() => onOpen(it.leadId)} onCall={onCall} />)
         )}
       </div>
-      <Pager page={page} pageSize={PAGE} total={data?.total} onPage={setPage} />
+      <LoadMore hasMore={hasMore} loading={loadingMore} onMore={loadMore} />
     </div>
   );
 }
@@ -273,16 +266,13 @@ export function CustomersTab({ ctx }) {
   const [sort, setSort] = useState("recent");
   const [search, setSearch] = useState("");
   const q = useDebounced(search);
-  const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState(null);
   const [purchases, setPurchases] = useState(null);
   const [fb, setFb] = useState(null);
 
-  useEffect(() => setPage(1), [q, type, sort]);
-
-  const { loading, data, error, reload } = useFetch(
-    () => leadApi.get("GetCustomers", { ...ctx, type, sort, search: q || undefined, page, pageSize: PAGE }),
-    [ctx.groupId, type, sort, q, page]
+  const { items, data, loading, loadingMore, hasMore, loadMore, error, reload } = useInfinite(
+    (page) => leadApi.get("GetCustomers", { ...ctx, type, sort, search: q || undefined, page, pageSize: PAGE }),
+    [ctx.groupId, type, sort, q]
   );
 
   const toggleOpen = async (c) => {
@@ -316,7 +306,6 @@ export function CustomersTab({ ctx }) {
     ["existing", `Existing${s ? ` (${s.existingCustomers})` : ""}`],
     ["repeat", `Repeat${s ? ` (${s.repeatCustomers})` : ""}`],
   ];
-  const items = data?.items || [];
 
   return (
     <div>
@@ -337,7 +326,7 @@ export function CustomersTab({ ctx }) {
       <Feedback f={fb} />
       {error && <p className="lds-error">{error}</p>}
 
-      {loading && !data ? (
+      {loading && items.length === 0 ? (
         <p className="lds-muted">Loading…</p>
       ) : items.length === 0 ? (
         <p className="lds-muted">No customers found.</p>
@@ -374,7 +363,7 @@ export function CustomersTab({ ctx }) {
           </div>
         ))
       )}
-      <Pager page={page} pageSize={PAGE} total={data?.total} onPage={setPage} />
+      <LoadMore hasMore={hasMore} loading={loadingMore} onMore={loadMore} />
     </div>
   );
 }

@@ -52,6 +52,64 @@ export function useFetch(fn, deps) {
   return { ...state, reload: () => setTick((t) => t + 1) };
 }
 
+// Lists that grow downward. Loads PAGE items at a time and appends the next page below.
+// fetchPage(page) -> { items, total, ... }.  deps = the filters: when one changes the list starts again from page 1.
+export function useInfinite(fetchPage, deps) {
+  const key = JSON.stringify(deps);
+  const [pg, setPg] = useState({ key, page: 1 });
+  const page = pg.key === key ? pg.page : 1;
+  const [tick, setTick] = useState(0);
+  const [st, setSt] = useState({ items: [], total: 0, data: null, loading: true, error: "" });
+
+  useEffect(() => {
+    let off = false;
+    setSt((s) => ({ ...s, loading: true, error: "" }));
+    fetchPage(page)
+      .then((d) => {
+        if (off) return;
+        const got = d?.items || [];
+        setSt((s) => ({ items: page === 1 ? got : [...s.items, ...got], total: d?.total || 0, data: d, loading: false, error: "" }));
+      })
+      .catch((e) => !off && setSt((s) => ({ ...s, loading: false, error: errMsg(e) })));
+    return () => {
+      off = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, page, tick]);
+
+  const hasMore = st.items.length < st.total;
+  const loadMore = () => {
+    if (!st.loading && hasMore) setPg({ key, page: page + 1 });
+  };
+  // back to page 1 and fetch again (after claim, assign, requeue…)
+  const reload = () => {
+    setPg({ key, page: 1 });
+    setTick((t) => t + 1);
+  };
+  return { ...st, page, hasMore, loadMore, reload, loadingMore: st.loading && page > 1 };
+}
+
+// Sits under a list. Loads the next page when it scrolls into view; the button is a fallback.
+export function LoadMore({ hasMore, loading, onMore }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!hasMore || loading || !ref.current || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && onMore(), { rootMargin: "200px" });
+    io.observe(ref.current);
+    return () => io.disconnect();
+  });
+  if (!hasMore && !loading) return null;
+  return (
+    <div ref={ref} className="lds-pager">
+      {loading ? (
+        <span>Loading…</span>
+      ) : (
+        <button className="lds-btn lds-btn--ghost lds-btn--sm" onClick={onMore}>Load more</button>
+      )}
+    </div>
+  );
+}
+
 export function Feedback({ f }) {
   if (!f) return null;
   return <p className={f.type === "success" ? "lds-success" : "lds-error"}>{f.text}</p>;
