@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { leadApi, errMsg } from "./leadsApi";
-import { Feedback, LeadRow, LoadMore, SearchBox, TaskFilter, inr, taskParams, useDebounced, useInfinite, useTasks } from "./LeadUi";
+import { Feedback, LeadRow, LoadMore, SearchBox, TaskFilter, inr, taskParams, useDebounced, useFetch, useInfinite, useTasks } from "./LeadUi";
 
 const PAGE = 20;
 
@@ -214,6 +214,81 @@ export function TaskLeadsTab({ ctx, members, isManager, onOpen, selected, onSele
           <ChevronRight size={18} />
         </div>
       ))}
+    </div>
+  );
+}
+
+/* ───────────── My tasks: the tasks I have completed ─────────────
+   A task counts for me when I closed at least one of its leads. Tap a task to see those leads. */
+export function MyTasksTab({ ctx, onOpen, selected, onSelect }) {
+  const { loading, data, error } = useFetch(async () => {
+    const tasks = await leadApi.get("GetTasks", ctx);
+    const rows = await Promise.all(
+      tasks.map((t) =>
+        leadApi
+          .get("GetMyLeads", { ...ctx, status: "Closed", taskId: t.taskId, page: 1, pageSize: 1 })
+          .then((r) => ({ id: String(t.taskId), name: t.name, done: r.total || 0 }))
+          .catch(() => ({ id: String(t.taskId), name: t.name, done: 0 }))
+      )
+    );
+    return rows.filter((r) => r.done > 0).sort((a, b) => b.done - a.done || a.name.localeCompare(b.name));
+  }, [ctx.groupId]);
+
+  if (selected) return <MyTaskLeads ctx={ctx} task={selected} onOpen={onOpen} onBack={() => onSelect(null)} />;
+
+  const total = (data || []).reduce((n, r) => n + r.done, 0);
+  return (
+    <div>
+      {error && <p className="lds-error">{error}</p>}
+      {loading && !data ? (
+        <p className="lds-muted">Loading…</p>
+      ) : (data || []).length === 0 ? (
+        <p className="lds-muted">No completed tasks yet. Close a task lead and it will show up here.</p>
+      ) : (
+        <>
+          <p className="lds-copy">
+            {data.length} task{data.length === 1 ? "" : "s"} · {total} lead{total === 1 ? "" : "s"} closed by you
+          </p>
+          {data.map((r) => (
+            <div key={r.id} className="lds-row lds-row--click" onClick={() => onSelect({ id: r.id, name: r.name })}>
+              <div className="lds-row-main">
+                <div className="lds-row-name">{r.name}</div>
+                <div className="lds-row-sub">{r.done} completed</div>
+              </div>
+              <ChevronRight size={18} />
+            </div>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
+// The leads I closed under one task (opened from My tasks)
+function MyTaskLeads({ ctx, task, onOpen, onBack }) {
+  const [search, setSearch] = useState("");
+  const q = useDebounced(search);
+  const { items, loading, loadingMore, hasMore, loadMore, error } = useInfinite(
+    (page) => leadApi.get("GetMyLeads", { ...ctx, status: "Closed", taskId: Number(task.id), search: q || undefined, page, pageSize: PAGE }),
+    [ctx.groupId, task.id, q]
+  );
+  return (
+    <div>
+      <button className="lds-btn lds-btn--ghost lds-btn--sm" style={{ marginBottom: 10 }} onClick={onBack}>
+        <ArrowLeft size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+        My tasks
+      </button>
+      <h4 style={{ margin: "0 0 10px" }}>{task.name}</h4>
+      <SearchBox value={search} onChange={setSearch} />
+      {error && <p className="lds-error">{error}</p>}
+      {loading && items.length === 0 ? (
+        <p className="lds-muted">Loading…</p>
+      ) : items.length === 0 ? (
+        <p className="lds-muted">No completed leads found.</p>
+      ) : (
+        items.map((it) => <LeadRow key={it.leadId} item={it} onOpen={() => onOpen(it.leadId)} />)
+      )}
+      <LoadMore hasMore={hasMore} loading={loadingMore} onMore={loadMore} />
     </div>
   );
 }

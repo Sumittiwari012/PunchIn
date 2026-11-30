@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ArrowLeft, Inbox, ListChecks, MoreVertical, Plus, UserCheck, Users } from "lucide-react";
 import { groupApi, errMsg } from "./leadsApi";
 import { LEAD_STYLES, Sheet, useReturnFromCall } from "./LeadUi";
-import { PoolTab, LeadsTab, CustomersTab, AddLeadForm, TaskLeadsTab } from "./LeadLists";
+import { PoolTab, LeadsTab, CustomersTab, AddLeadForm, TaskLeadsTab, MyTasksTab } from "./LeadLists";
 import LeadDetail from "./LeadDetail";
 import LeadMonitoring from "./LeadMonitoring";
 import { GroupTab, CreateGroupForm, BulkUploadForm } from "./LeadGroupManage";
@@ -19,12 +19,13 @@ const NAV = [
 
 // Everything else lives in the three-dots menu
 const MENU_PAGES = [
+  { id: "mytasks", label: "My tasks" },
   { id: "customers", label: "Customers" },
   { id: "monitor", label: "Monitor" },
   { id: "group", label: "Group" },
 ];
 
-const TITLES = { all: "All leads", mine: "My leads", task: "Task leads", team: "Team", customers: "Customers", monitor: "Monitor", group: "Group" };
+const TITLES = { all: "All leads", mine: "My leads", task: "Task leads", team: "Team", mytasks: "My tasks", customers: "Customers", monitor: "Monitor", group: "Group" };
 
 /**
  * Leads area of the employee app, laid out like WhatsApp:
@@ -45,6 +46,7 @@ export default function EmployeeLeads({ user }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [taskSel, setTaskSel] = useState(null); // Task leads: the task that is open ({ id, name }) or null = task list
+  const [myTaskSel, setMyTaskSel] = useState(null); // My tasks: the task that is open ({ id, name }) or null = task list
   const [uploading, setUploading] = useState(false); // Task leads: upload sheet (create task + upload)
   const [toast, setToast] = useState(null);
   const [openLeadId, setOpenLeadId] = useState(null);
@@ -139,6 +141,7 @@ export default function EmployeeLeads({ user }) {
     setTab("all");
     setTeamHandler(null);
     setTaskSel(null);
+    setMyTaskSel(null);
   };
   const newGroup = () => {
     setMenuOpen(false);
@@ -148,7 +151,7 @@ export default function EmployeeLeads({ user }) {
   const onMenuPage = MENU_PAGES.some((p) => p.id === tab);
   const showBack = creating || onMenuPage;
   const goBack = () => (creating ? setCreating(false) : setTab("all"));
-  const showFab = !loading && !!groupId && !creating && tab !== "monitor" && tab !== "group";
+  const showFab = !loading && !!groupId && !creating && tab !== "monitor" && tab !== "group" && tab !== "mytasks";
 
   return (
     <div className="lds-view">
@@ -255,6 +258,7 @@ export default function EmployeeLeads({ user }) {
                       onClearHandler={() => setTeamHandler(null)}
                     />
                   )}
+                  {tab === "mytasks" && <MyTasksTab ctx={ctx} onOpen={setOpenLeadId} selected={myTaskSel} onSelect={setMyTaskSel} />}
                   {tab === "customers" && <CustomersTab ctx={ctx} />}
                   {tab === "monitor" && <LeadMonitoring ctx={ctx} onViewPerson={viewPerson} />}
                   {tab === "group" && group && (
