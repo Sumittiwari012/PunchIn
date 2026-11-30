@@ -5,7 +5,7 @@ import { LEAD_STYLES, Sheet, useReturnFromCall } from "./LeadUi";
 import { PoolTab, LeadsTab, CustomersTab, AddLeadForm } from "./LeadLists";
 import LeadDetail from "./LeadDetail";
 import LeadMonitoring from "./LeadMonitoring";
-import { GroupTab, CreateGroupForm, BulkUploadForm, CreateTaskForm } from "./LeadGroupManage";
+import { GroupTab, CreateGroupForm, BulkUploadForm } from "./LeadGroupManage";
 
 const GROUP_KEY = "punchin_lead_group";
 
@@ -44,8 +44,7 @@ export default function EmployeeLeads({ user }) {
   const [creating, setCreating] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [taskDlg, setTaskDlg] = useState(null); // null | "create" | "upload" (Task leads tab)
-  const [newTaskName, setNewTaskName] = useState(null); // task just created, pre-selected in the upload sheet
+  const [uploading, setUploading] = useState(false); // Task leads: upload sheet (create task + upload)
   const [toast, setToast] = useState(null);
   const [openLeadId, setOpenLeadId] = useState(null);
   const [teamHandler, setTeamHandler] = useState(null);
@@ -240,20 +239,7 @@ export default function EmployeeLeads({ user }) {
                 <div key={`${groupId}-${refresh}`}>
                   {tab === "all" && <PoolTab ctx={ctx} members={members} isManager={isManager} onOpen={setOpenLeadId} />}
                   {tab === "mine" && <LeadsTab ctx={ctx} mode="mine" members={members} onOpen={setOpenLeadId} onCall={onCall} />}
-                  {tab === "task" && (
-                    <>
-                      {isManager && (
-                        <button
-                          className="lds-btn lds-btn--ghost lds-btn--full"
-                          style={{ marginBottom: 10 }}
-                          onClick={() => setTaskDlg("create")}
-                        >
-                          Create task
-                        </button>
-                      )}
-                      <PoolTab ctx={ctx} members={members} isManager={isManager} onOpen={setOpenLeadId} onlyTasks />
-                    </>
-                  )}
+                  {tab === "task" && <PoolTab ctx={ctx} members={members} isManager={isManager} onOpen={setOpenLeadId} onlyTasks />}
                   {tab === "team" && (
                     <LeadsTab
                       ctx={ctx}
@@ -295,12 +281,7 @@ export default function EmployeeLeads({ user }) {
         {showFab && (
           <button
             className="lds-fab"
-            onClick={() => {
-              if (tab === "task") {
-                setNewTaskName(null);
-                setTaskDlg("upload");
-              } else setAdding(true);
-            }}
+            onClick={() => (tab === "task" ? setUploading(true) : setAdding(true))}
             aria-label={tab === "task" ? "Upload task leads" : "Add a lead"}
           >
             <Plus size={26} />
@@ -344,31 +325,14 @@ export default function EmployeeLeads({ user }) {
         </Sheet>
       )}
 
-      {taskDlg === "create" && (
-        <Sheet title="Create task" onClose={() => setTaskDlg(null)}>
-          <CreateTaskForm
-            ctx={ctx}
-            isManager={isManager}
-            onCancel={() => setTaskDlg(null)}
-            onDone={(name) => {
-              // task created -> go straight to the upload sheet for it
-              setNewTaskName(name);
-              setTaskDlg("upload");
-              showToast("Task created. Now upload its leads.");
-            }}
-          />
-        </Sheet>
-      )}
-
-      {taskDlg === "upload" && (
-        <Sheet title="Upload task leads" onClose={() => setTaskDlg(null)}>
+      {uploading && (
+        <Sheet title="Upload task leads" onClose={() => setUploading(false)}>
           <BulkUploadForm
             ctx={ctx}
             isManager={isManager}
-            initialTaskName={newTaskName}
-            onCancel={() => setTaskDlg(null)}
+            onCancel={() => setUploading(false)}
             onDone={(message) => {
-              setTaskDlg(null);
+              setUploading(false);
               showToast(message);
               setRefresh((n) => n + 1);
               loadGroups();
