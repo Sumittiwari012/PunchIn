@@ -166,18 +166,24 @@ export function CreateTaskForm({ ctx, isManager, onDone, onCancel }) {
 /* ───────────── Bulk upload for Task leads (task is mandatory) ─────────────
    initialTaskName: pre-select the task that was just created. */
 export function BulkUploadForm({ ctx, isManager, initialTaskName, onDone, onCancel }) {
-  const tasks = useTasks(ctx);
+  const [taskTick, setTaskTick] = useState(0);
+  const tasks = useTasks(ctx, taskTick);
   const [taskId, setTaskId] = useState("");
+  const [newTask, setNewTask] = useState("");
+  const [pendingName, setPendingName] = useState(initialTaskName || null); // select this task once it is in the list
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const [fb, setFb] = useState(null);
   const [errors, setErrors] = useState([]);
 
   useEffect(() => {
-    if (!initialTaskName) return;
-    const t = tasks.find((x) => x.name === initialTaskName);
-    if (t) setTaskId(String(t.taskId));
-  }, [tasks, initialTaskName]);
+    if (!pendingName) return;
+    const t = tasks.find((x) => x.name === pendingName);
+    if (t) {
+      setTaskId(String(t.taskId));
+      setPendingName(null);
+    }
+  }, [tasks, pendingName]);
 
   if (!isManager) {
     return (
@@ -187,6 +193,23 @@ export function BulkUploadForm({ ctx, isManager, initialTaskName, onDone, onCanc
       </div>
     );
   }
+
+  const createTask = async () => {
+    const name = newTask.trim();
+    setBusy(true);
+    setFb(null);
+    try {
+      await leadApi.post("CreateTask", { ...ctx, taskName: name });
+      setNewTask("");
+      setPendingName(name);
+      setTaskTick((t) => t + 1);
+      setFb({ type: "success", text: "Task created." });
+    } catch (e) {
+      setFb({ type: "error", text: errMsg(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const submit = async () => {
     setBusy(true);
@@ -208,8 +231,20 @@ export function BulkUploadForm({ ctx, isManager, initialTaskName, onDone, onCanc
         .xlsx with a header row. A Phone / Mobile / Contact column is required; Name, Amount, Date and Invoice No are optional.
         The uploaded leads are tracked under the task you pick.
       </p>
+      <label className="lds-label">New task</label>
+      <input
+        className="lds-input"
+        maxLength={100}
+        placeholder='e.g. "Chaitra sale"'
+        value={newTask}
+        onChange={(e) => setNewTask(e.target.value)}
+      />
+      <button className="lds-btn lds-btn--ghost lds-btn--full" disabled={!newTask.trim() || busy} onClick={createTask}>
+        Create task
+      </button>
+
       {tasks.length === 0 ? (
-        <p className="lds-muted">No tasks yet. Close this and tap "Create task" first.</p>
+        <p className="lds-muted">No tasks yet. Create one above, then upload.</p>
       ) : (
         <>
           <label className="lds-label">Task (required)</label>
