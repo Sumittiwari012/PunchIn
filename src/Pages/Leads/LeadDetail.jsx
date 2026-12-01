@@ -21,6 +21,8 @@ export default function LeadDetail({ ctx, leadId, members, onClose, onChanged, a
   const [text, setText] = useState("");
   const [toUser, setToUser] = useState("");
   const [outcome, setOutcome] = useState("Confirm");
+  const [billAmount, setBillAmount] = useState("");
+  const [billNumber, setBillNumber] = useState("");
   const [callResult, setCallResult] = useState(CALL_RESULTS[0]);
   const [busy, setBusy] = useState(false);
   const [fb, setFb] = useState(null);
@@ -41,6 +43,8 @@ export default function LeadDetail({ ctx, leadId, members, onClose, onChanged, a
     setMode(null);
     setText("");
     setToUser("");
+    setBillAmount("");
+    setBillNumber("");
   };
 
   const run = async (path, body) => {
@@ -93,22 +97,31 @@ export default function LeadDetail({ ctx, leadId, members, onClose, onChanged, a
     if (mode === "call") return run("AddNote", { note: note ? `Call: ${callResult}. ${note}` : `Call: ${callResult}` });
     if (mode === "transfer") return run("TransferLead", { toUserId: Number(toUser), note });
     if (mode === "release") return run("ReleaseToPool", { note });
-    if (mode === "close") return run("CloseLead", { outcome, note: note || null });
+    if (mode === "close") {
+      const confirmed = outcome === "Confirm";
+      return run("CloseLead", {
+        outcome,
+        note: note || null,
+        billAmount: confirmed ? Number(billAmount) : null,
+        billNumber: confirmed ? billNumber.trim() : null,
+      });
+    }
     if (mode === "reopen") return run("ReopenLead", { note });
   };
 
-  const needsNote = mode !== "close" && mode !== "call" && mode !== "task";
-  const canSubmit = !busy && (!needsNote || text.trim()) && (mode !== "transfer" || toUser);
+  const needsNote = mode !== "close" && mode !== "call" && mode !== "task" && mode !== "reopen";
+  const billOk = mode !== "close" || outcome !== "Confirm" || (Number(billAmount) > 0 && billNumber.trim());
+  const canSubmit = !busy && (!needsNote || text.trim()) && (mode !== "transfer" || toUser) && billOk;
 
   const claim = () => run("ClaimLead", {});
-  const labels = { call: "Save call note", note: "Add note", transfer: "Hand over", release: "Back to All leads", close: "Close lead", reopen: "Reopen", task: "Save task" };
+  const labels = { call: "Save call note", note: "Add note", transfer: "Hand over", release: "Back to All leads", close: "Close lead", reopen: "Restart conversation", task: "Save task" };
   const placeholders = {
     call: "Anything to remember? (optional)",
     note: "What happened on this lead?",
     transfer: "Handover note — where did you stop? (required)",
     release: "Why is it going back to All leads? (required)",
     close: "Closing note (optional)",
-    reopen: "Why is it being reopened? (required)",
+    reopen: "Anything to remember? (optional)",
   };
 
   return (
@@ -168,7 +181,9 @@ export default function LeadDetail({ ctx, leadId, members, onClose, onChanged, a
           )}
           {!mode && data.status === "Closed" && (
             <div className="lds-actions">
-              <button className="lds-btn lds-btn--ghost" onClick={() => setMode("reopen")}>Reopen</button>
+              <button className="lds-btn lds-btn--primary" onClick={() => setMode("reopen")}>Restart conversation</button>
+              <button className="lds-btn lds-btn--ghost" onClick={() => setMode("transfer")}>Hand over</button>
+              <button className="lds-btn lds-btn--ghost" onClick={() => setMode("release")}>Back to All leads</button>
             </div>
           )}
 
@@ -205,6 +220,14 @@ export default function LeadDetail({ ctx, leadId, members, onClose, onChanged, a
                       <option key={o} value={o}>{o.replace(/([A-Z])/g, " $1").trim()}</option>
                     ))}
                   </select>
+                  {outcome === "Confirm" && (
+                    <>
+                      <label className="lds-label">Billing amount (required)</label>
+                      <input className="lds-input" type="number" min="0" inputMode="decimal" value={billAmount} onChange={(e) => setBillAmount(e.target.value)} />
+                      <label className="lds-label">Bill number (required)</label>
+                      <input className="lds-input" maxLength={100} value={billNumber} onChange={(e) => setBillNumber(e.target.value)} />
+                    </>
+                  )}
                 </>
               )}
               {mode !== "task" && (
@@ -218,6 +241,22 @@ export default function LeadDetail({ ctx, leadId, members, onClose, onChanged, a
                   {busy ? "Saving…" : labels[mode]}
                 </button>
                 <button className="lds-btn lds-btn--ghost" disabled={busy} onClick={cancel}>Cancel</button>
+              </div>
+            </div>
+          )}
+
+          {data.closures?.length > 0 && (
+            <div className="lds-card">
+              <h4>Conversations</h4>
+              <p className="lds-copy">Every time this lead was closed. Restarting never erases an earlier round.</p>
+              <div className="lds-timeline">
+                {data.closures.map((c) => (
+                  <div key={c.id} className="lds-tl-item">
+                    <div className="lds-tl-meta">Round {c.round} · {c.outcome.replace(/([A-Z])/g, " $1").trim()} · {c.by} · {fmtDateTime(c.at)}</div>
+                    {c.billNumber ? `Bill ${c.billNumber} · ${inr(c.billAmount)}` : null}
+                    {c.note ? <div>{c.note}</div> : null}
+                  </div>
+                ))}
               </div>
             </div>
           )}
