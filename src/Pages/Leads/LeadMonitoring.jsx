@@ -1,6 +1,6 @@
 import React from "react";
 import { leadApi } from "./leadsApi";
-import { ProgressBar, useFetch } from "./LeadUi";
+import { ProgressBar, TaskBar, useFetch } from "./LeadUi";
 
 function Stat({ label, value }) {
   return (
@@ -13,6 +13,8 @@ function Stat({ label, value }) {
 
 export default function LeadMonitoring({ ctx, onViewPerson }) {
   const { loading, data, error } = useFetch(() => leadApi.get("GetMonitoring", ctx), [ctx.groupId]);
+  const tasksFetch = useFetch(() => leadApi.get("GetTasks", ctx), [ctx.groupId]);
+  const outreach = (tasksFetch.data || []).filter((t) => t.total > 0);
 
   if (loading && !data) return <p className="lds-muted">Loading…</p>;
   if (error) return <p className="lds-error">{error}</p>;
@@ -33,6 +35,36 @@ export default function LeadMonitoring({ ctx, onViewPerson }) {
           <Stat label="People" value={data.scope.people} />
         </div>
       </div>
+
+      {outreach.length > 0 && (
+        <div className="lds-card">
+          <h4>Task outreach</h4>
+          <p className="lds-copy">
+            Seasonal task leads. Done = contacted or claimed, out of every lead in the task. A task is complete when nothing is left to contact.
+          </p>
+          <div className="lds-legend">
+            <span><i style={{ background: "var(--accent)" }} />Claimed</span>
+            <span><i style={{ background: "var(--amber)" }} />Contacted</span>
+            <span><i style={{ background: "var(--surface-raised)" }} />To contact</span>
+          </div>
+          {outreach.map((t) => {
+            const pct = Math.round(((t.contacted + t.claimed) / t.total) * 100);
+            return (
+              <div key={t.taskId} className="lds-task-item">
+                <div className="lds-task-head">
+                  <div className="lds-row-name">{t.name}</div>
+                  <span className="lds-task-pct">{pct}%</span>
+                </div>
+                <TaskBar claimed={t.claimed} contacted={t.contacted} pending={t.pending} />
+                <div className="lds-row-sub">{t.contacted + t.claimed} of {t.total} reached · {t.claimed} claimed · {t.pending} left</div>
+                <div className="lds-row-sub">
+                  {t.handlerCount} {t.handlerCount === 1 ? "person" : "people"} on it{t.isComplete ? " · Complete" : ""}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {data.byTask?.length > 0 && (
         <div className="lds-card">

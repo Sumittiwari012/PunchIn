@@ -214,6 +214,18 @@ export function ProgressBar({ closed = 0, inProgress = 0, pool = 0 }) {
   );
 }
 
+// Task progress: claimed (green) + contacted (amber); the empty rest of the bar = still to contact
+export function TaskBar({ claimed = 0, contacted = 0, pending = 0 }) {
+  const total = claimed + contacted + pending;
+  const pct = (n) => (total ? (n / total) * 100 : 0);
+  return (
+    <div className="lds-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct(claimed + contacted))}>
+      <span className="lds-progress-done" style={{ width: `${pct(claimed)}%` }} />
+      <span className="lds-progress-contacted" style={{ width: `${pct(contacted)}%` }} />
+    </div>
+  );
+}
+
 const AVATAR_COLORS = ["#00a884", "#53bdeb", "#a37cf0", "#e8a33d", "#e5624d", "#4fb0ae", "#d96c9a", "#7d8bf0"];
 
 export function Avatar({ name = "", size = 46 }) {
@@ -438,6 +450,7 @@ textarea.lds-input { min-height: 70px; resize: vertical; }
 .lds-progress { display: flex; height: 8px; border-radius: 999px; background: var(--surface-raised); overflow: hidden; margin: 8px 0 6px; }
 .lds-progress-done { background: var(--accent); }
 .lds-progress-work { background: var(--teal); }
+.lds-progress-contacted { background: var(--amber); }
 .lds-task-item { padding: 12px 0; border-bottom: 1px solid var(--border); }
 .lds-task-item:last-child { border-bottom: none; padding-bottom: 0; }
 .lds-task-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
