@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, CheckCircle2, Inbox, ListChecks, MoreVertical, Plus, UserCheck, Users } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Inbox, ListChecks, MoreVertical, Plus, Users } from "lucide-react";
 import { groupApi, errMsg } from "./leadsApi";
 import { LEAD_STYLES, Sheet, useReturnFromCall } from "./LeadUi";
 import { PoolTab, LeadsTab, CustomersTab, AddLeadForm, TaskLeadsTab, MyTaskTab } from "./LeadLists";
@@ -9,10 +9,9 @@ import { GroupTab, CreateGroupForm, BulkUploadForm } from "./LeadGroupManage";
 
 const GROUP_KEY = "punchin_lead_group";
 
-// Bottom bar: the three things used all day
+// Bottom bar: the things used all day
 const NAV = [
   { id: "all", label: "All leads", Icon: Inbox },
-  { id: "mine", label: "My leads", Icon: UserCheck },
   { id: "mytask", label: "My task", Icon: CheckCircle2 },
   { id: "task", label: "Task leads", Icon: ListChecks },
   { id: "team", label: "Team", Icon: Users },
@@ -25,12 +24,13 @@ const MENU_PAGES = [
   { id: "group", label: "Group" },
 ];
 
-const TITLES = { all: "All leads", mine: "My leads", mytask: "My task", task: "Task leads", team: "Team", customers: "Customers", monitor: "Monitor", group: "Group" };
+const TITLES = { all: "All leads", mytask: "My task", task: "Task leads", team: "Team", customers: "Customers", monitor: "Monitor", group: "Group" };
 
 /**
  * Leads area of the employee app, laid out like WhatsApp:
  *   - top bar: group name + three-dots menu (Customers, Monitor, Group, switch group, new group)
- *   - bottom bar: All leads / My leads (regular) / Task leads (seasonal tasks: take one, contact its leads, claim the ready ones) / Team
+ *   - bottom bar: All leads / My task (task leads given to me by the person above: work them or split them to my
+ *     immediate reporters; managers can also keep some) / Task leads (every task and its progress) / Team
  *   - floating + button: add a lead
  * Everything lives inside a GROUP.
  * Props: user = the cached login profile (needs userId + companyId).
@@ -243,9 +243,8 @@ export default function EmployeeLeads({ user }) {
               {!creating && groupId && (
                 <div key={`${groupId}-${refresh}`}>
                   {tab === "all" && <PoolTab ctx={ctx} members={members} isManager={isManager} onOpen={setOpenLeadId} />}
-                  {tab === "mine" && <LeadsTab ctx={ctx} mode="mine" members={members} onOpen={setOpenLeadId} onCall={onCall} />}
                   {tab === "mytask" && (
-                    <MyTaskTab ctx={ctx} members={members} isManager={isManager} onOpen={setOpenLeadId} selected={myTaskSel} onSelect={setMyTaskSel} onChanged={loadGroups} />
+                    <MyTaskTab ctx={ctx} members={members} isManager={isManager} onOpen={setOpenLeadId} onCall={onCall} selected={myTaskSel} onSelect={setMyTaskSel} onChanged={loadGroups} />
                   )}
                   {tab === "task" && (
                     <TaskLeadsTab ctx={ctx} members={members} isManager={isManager} onOpen={setOpenLeadId} selected={taskSel} onSelect={setTaskSel} onChanged={loadGroups} />
