@@ -261,7 +261,7 @@ export default function EmployeeLeads({ user }) {
                     />
                   )}
                   {tab === "customers" && <CustomersTab ctx={ctx} />}
-                  {tab === "monitor" && <LeadMonitoring ctx={ctx} onViewPerson={viewPerson} />}
+                  {tab === "monitor" && <LeadMonitoring ctx={ctx} onViewPerson={viewPerson} onOpen={setOpenLeadId} />}
                   {tab === "group" && group && (
                     <GroupTab
                       ctx={ctx}
