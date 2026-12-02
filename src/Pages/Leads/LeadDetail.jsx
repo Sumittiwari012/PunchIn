@@ -113,7 +113,8 @@ export default function LeadDetail({ ctx, leadId, members, onClose, onChanged, a
   const billOk = mode !== "close" || outcome !== "Confirm" || (Number(billAmount) > 0 && billNumber.trim());
   const canSubmit = !busy && (!needsNote || text.trim()) && (mode !== "transfer" || toUser) && billOk;
 
-  const claim = () => run("ClaimLead", {});
+  // a lead of a task is claimed through its task (the person it was given to); a pool lead through the pool
+  const claim = () => (data?.taskId ? run("ClaimTaskLeads", { taskId: data.taskId, leadIds: [leadId] }) : run("ClaimLead", {}));
   const labels = { call: "Save call note", note: "Add note", transfer: "Hand over", release: "Back to All leads", close: "Close lead", reopen: "Restart conversation", task: "Save task" };
   const placeholders = {
     call: "Anything to remember? (optional)",
@@ -164,9 +165,11 @@ export default function LeadDetail({ ctx, leadId, members, onClose, onChanged, a
               <button className="lds-btn lds-btn--primary lds-btn--full" disabled={busy} onClick={claim}>
                 Claim this lead
               </button>
-              <button className="lds-btn lds-btn--ghost lds-btn--full" disabled={busy} onClick={openTask}>
-                {data.task ? "Change task" : "Set task"}
-              </button>
+              {data.task && (
+                <button className="lds-btn lds-btn--ghost lds-btn--full" disabled={busy} onClick={openTask}>
+                  Change task
+                </button>
+              )}
             </>
           )}
           {!mode && data.status === "InProgress" && (

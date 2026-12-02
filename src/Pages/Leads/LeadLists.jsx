@@ -87,7 +87,7 @@ export function AddLeadForm({ ctx, onDone, onCancel }) {
 }
 
 /* ───────────── All leads: claim, or (managers) hand leads to someone ───────────── */
-export function PoolTab({ ctx, members, isManager, onOpen, onlyTasks = false, taskId = "" }) {
+export function PoolTab({ ctx, members, isManager, onOpen }) {
   const [search, setSearch] = useState("");
   const q = useDebounced(search);
   const [selected, setSelected] = useState([]);
@@ -97,8 +97,8 @@ export function PoolTab({ ctx, members, isManager, onOpen, onlyTasks = false, ta
   const [fb, setFb] = useState(null);
 
   const { items, loading, loadingMore, hasMore, loadMore, error, reload } = useInfinite(
-    (page) => leadApi.get("GetPool", { ...ctx, search: q || undefined, ...taskParams(taskId), hasTask: onlyTasks, page, pageSize: PAGE }),
-    [ctx.groupId, q, taskId, onlyTasks]
+    (page) => leadApi.get("GetPool", { ...ctx, search: q || undefined, page, pageSize: PAGE }),
+    [ctx.groupId, q]
   );
 
   const claim = async (leadId) => {
@@ -162,7 +162,7 @@ export function PoolTab({ ctx, members, isManager, onOpen, onlyTasks = false, ta
         {loading && items.length === 0 ? (
           <p className="lds-muted">Loading…</p>
         ) : items.length === 0 ? (
-          <p className="lds-muted">{onlyTasks ? "No task leads waiting. Tap + to upload leads under a task." : "No leads here yet. Tap + to add one."}</p>
+          <p className="lds-muted">No leads here yet. Tap + to add one.</p>
         ) : (
           items.map((it) => (
             <LeadRow
