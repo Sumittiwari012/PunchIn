@@ -1,8 +1,14 @@
 import axios from "axios";
 
-const LEAD = "https://punchin.runasp.net/api/Lead";
-const GROUP = "https://punchin.runasp.net/api/LeadGroup";
-export const USER_API = "https://punchin.runasp.net/api/User";
+// Change this one line when the API moves
+const API_BASE = "https://punchin.runasp.net/api";
+
+// Routes match the controllers:
+//   api/Lead      -> LeadCustomer / LeadImport / LeadTask / LeadTaskWork controllers
+//   api/LeadGroup -> LeadGroupController ([Route("api/[controller]")])
+const LEAD = `${API_BASE}/Lead`;
+const GROUP = `${API_BASE}/LeadGroup`;
+export const USER_API = `${API_BASE}/User`;
 
 export const errMsg = (e, fallback = "Something went wrong.") =>
   e?.response?.data?.message || e?.message || fallback;

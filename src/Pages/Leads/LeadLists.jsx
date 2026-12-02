@@ -194,7 +194,7 @@ export function PoolTab({ ctx, members, isManager, onOpen, onlyTasks = false, ta
    When "To contact" reaches zero the task is complete. Monitoring reads the same counts. */
 
 // Endpoint names for LeadTaskWorkController. If yours differ, change them here only.
-const TASK_API = { list: "GetTaskLeads", claim: "ClaimTaskLeads", mark: "MarkContacted", reset: "ResetTaskLeads" };
+const TASK_API = { list: "GetTaskLeads", claim: "ClaimTaskLeads", mark: "MarkTaskLeadsContacted", reset: "ResetTaskLeads" };
 const CONTACT_OUTCOMES = [
   ["NotInterested", "Not interested"],
   ["NoResponse", "No response"],
@@ -247,7 +247,7 @@ function TaskWork({ ctx, task, members, isManager, onOpen, onBack, backLabel, on
     (page) => {
       const p = { ...ctx, taskId: Number(task.id), search: q || undefined, page, pageSize: PAGE };
       return isTaskView
-        ? leadApi.get(TASK_API.list, { ...p, view })
+        ? leadApi.get(TASK_API.list, { ...p, state: view })
         : leadApi.get("GetMyLeads", { ...p, status: view === "inprogress" ? "InProgress" : "Closed" });
     },
     [ctx.groupId, task.id, view, q]
