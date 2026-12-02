@@ -3,8 +3,6 @@ import { ArrowLeft } from "lucide-react";
 import { leadApi, errMsg } from "./leadsApi";
 import { Feedback, LeadRow, LoadMore, SearchBox, TaskBar, TaskFilter, inr, taskParams, useDebounced, useFetch, useInfinite, useReturnFromCall, useTasks } from "./LeadUi";
 
-import { TaskPeople } from "./LeadMonitoring";
-
 const PAGE = 20;
 
 /* ───────────── Add one lead (opened from the floating + button) ───────────── */
@@ -264,7 +262,7 @@ function TaskWork({ ctx, task, isManager, onOpen, onBack, backLabel, onChanged }
     }
   }, [task.split, t]);
 
-  const [view, setView] = useState("pending"); // pending | contacted   (claimed leads are in the My leads tab)
+  const [view, setView] = useState("pending"); // pending | contacted | inprogress | closed
   const [holder, setHolder] = useState(""); // "" = my list, otherwise the userId of a report whose list I look at
   const [search, setSearch] = useState("");
   const q = useDebounced(search);
@@ -277,19 +275,18 @@ function TaskWork({ ctx, task, isManager, onOpen, onBack, backLabel, onChanged }
   const [busy, setBusy] = useState(false);
   const [fb, setFb] = useState(null);
   const [callItem, setCallItem] = useState(null);
-  // A task opens on its PROGRESS (my share, split, progress per person). The lead list is only loaded
-  // when I choose "Work my list", so this screen is not another All leads list.
-  const [working, setWorking] = useState(false);
 
+  const isTaskView = view === "pending" || view === "contacted";
   const mine = holder === "";
-  const canAct = mine;
+  const canAct = isTaskView && mine;
   const { items, loading, loadingMore, hasMore, loadMore, error, reload } = useInfinite(
     (page) => {
-      if (!working) return Promise.resolve({ total: 0, page, pageSize: PAGE, items: [] });
       const p = { ...ctx, taskId, search: q || undefined, page, pageSize: PAGE };
-      return leadApi.get(TASK_API.list, { ...p, state: view, holderUserId: view === "pending" && holder ? Number(holder) : undefined });
+      return isTaskView
+        ? leadApi.get(TASK_API.list, { ...p, state: view, holderUserId: view === "pending" && holder ? Number(holder) : undefined })
+        : leadApi.get("GetMyLeads", { ...p, status: view === "inprogress" ? "InProgress" : "Closed" });
     },
-    [ctx.groupId, taskId, view, holder, q, working]
+    [ctx.groupId, taskId, view, holder, q]
   );
 
   // Call tapped on a row: when the user comes back from the dialer, ask how it went
@@ -329,7 +326,7 @@ function TaskWork({ ctx, task, isManager, onOpen, onBack, backLabel, onChanged }
     }
   };
 
-  const claim = (ids) => run(TASK_API.claim, { leadIds: ids }, "Claimed. Find them under My leads.");
+  const claim = (ids) => run(TASK_API.claim, { leadIds: ids }, "Claimed. Find them under My in progress.");
   const markContacted = (ids, o = outcome, n = note) => run(TASK_API.mark, { leadIds: ids, outcome: o, note: n.trim() || null }, "Marked as contacted.");
   const reset = (ids) => run(TASK_API.reset, { leadIds: ids }, "Moved back to To contact.");
 
@@ -364,6 +361,8 @@ function TaskWork({ ctx, task, isManager, onOpen, onBack, backLabel, onChanged }
   const chips = [
     ["pending", `To contact${t ? ` (${mine ? available : reports.find((r) => String(r.userId) === holder)?.pending ?? 0})` : ""}`],
     ["contacted", `Contacted${s ? ` (${s.contacted})` : ""}`],
+    ["inprogress", "My in progress"],
+    ["closed", "My closed"],
   ];
 
   return (
@@ -398,23 +397,8 @@ function TaskWork({ ctx, task, isManager, onOpen, onBack, backLabel, onChanged }
 
       <Feedback f={fb} />
 
-      {/* ── my share of the task ── */}
-      {!working && t && (
-        <div className="lds-card">
-          <h4>My share</h4>
-          <div className="lds-stats" style={{ gridTemplateColumns: "repeat(3, 1fr)", marginBottom: 8 }}>
-            <div className="lds-stat"><b>{t.mine.pending}</b><span>To contact</span></div>
-            <div className="lds-stat"><b>{t.mine.contacted}</b><span>Contacted</span></div>
-            <div className="lds-stat"><b>{t.mine.claimed}</b><span>Claimed</span></div>
-          </div>
-          <button className="lds-btn lds-btn--primary lds-btn--full" style={{ marginTop: 0 }} onClick={() => setWorking(true)}>
-            Work my list{available > 0 ? ` (${available})` : ""}
-          </button>
-        </div>
-      )}
-
       {/* ── give leads on / take back ── */}
-      {!working && (reports.length > 0 || (isManager && (t?.unallocated ?? 0) > 0)) && (
+      {(reports.length > 0 || (isManager && (t?.unallocated ?? 0) > 0)) && (
         <div className="lds-card" ref={splitRef}>
           <h4>Split this task</h4>
           <p className="lds-copy">
@@ -448,7 +432,7 @@ function TaskWork({ ctx, task, isManager, onOpen, onBack, backLabel, onChanged }
                   {r.pending} to contact{r.peopleBelow > 0 ? ` · team ${r.teamPending}` : ""} · {r.teamContacted} contacted · {r.teamClaimed} claimed
                 </div>
                 <div className="lds-actions" style={{ marginTop: 6 }}>
-                  <button className="lds-btn lds-btn--ghost lds-btn--sm" onClick={() => { setHolder(String(r.userId)); setView("pending"); setSelected([]); setWorking(true); }}>View list</button>
+                  <button className="lds-btn lds-btn--ghost lds-btn--sm" onClick={() => { setHolder(String(r.userId)); setView("pending"); setSelected([]); }}>View list</button>
                   {r.pending > 0 && (
                     <button className="lds-btn lds-btn--ghost lds-btn--sm" disabled={busy} onClick={() => takeBack(r)}>Take back</button>
                   )}
@@ -484,28 +468,6 @@ function TaskWork({ ctx, task, isManager, onOpen, onBack, backLabel, onChanged }
           )}
         </div>
       )}
-
-      {/* ── progress of everyone in my scope: tap a person to see their claims, notes and purchases ── */}
-      {!working && (
-        <div className="lds-card">
-          <h4>Progress by person</h4>
-          <p className="lds-copy">
-            {isManager ? "Everyone in the group." : "You and the people below you."} Tap a person to see the leads they claimed.
-          </p>
-          <TaskPeople ctx={ctx} taskId={taskId} onOpen={onOpen} />
-        </div>
-      )}
-
-      {working && (
-        <>
-      <button
-        className="lds-btn lds-btn--ghost lds-btn--sm"
-        style={{ marginBottom: 8 }}
-        onClick={() => { setWorking(false); setHolder(""); setSelected([]); setPanel(false); }}
-      >
-        <ArrowLeft size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-        Task progress
-      </button>
 
       {callItem && (
         <div className="lds-card">
@@ -598,7 +560,9 @@ function TaskWork({ ctx, task, isManager, onOpen, onBack, backLabel, onChanged }
               : reports.length > 0
               ? "Nothing on your list. Give or take back leads in Your team above."
               : "Nothing on your list yet. Your manager splits the task leads among the team."
-            : "No contacted leads yet."}
+            : view === "contacted"
+            ? "No contacted leads yet."
+            : "Nothing here yet. Leads you claim from this task show up here."}
         </p>
       ) : (
         items.map((it) => (
@@ -617,8 +581,6 @@ function TaskWork({ ctx, task, isManager, onOpen, onBack, backLabel, onChanged }
         ))
       )}
       <LoadMore hasMore={hasMore} loading={loadingMore} onMore={loadMore} />
-        </>
-      )}
     </div>
   );
 }
@@ -660,15 +622,32 @@ export function TaskLeadsTab({ ctx, members, isManager, onOpen, selected, onSele
   );
 }
 
-/* My task: one card per task given to me by the person above me (managers also hold the leads nobody has been given
-   yet, and can keep some for themselves). Open a task to see its progress (mine and everyone's), split it, or choose
-   "Work my list" to call / claim the leads on my list. "Split to my team" gives leads to my IMMEDIATE
+/* My task: everything given to me by the person above me (managers also hold the leads nobody has been given yet,
+   and can keep some for themselves). Open a task to work my list. "Split to my team" gives leads to my IMMEDIATE
    reporters; they can pass theirs on, and I can take back what they have not worked yet.
-   Only the task work is here (To contact / Contacted, split, take back). Every lead I claim, from a task or not,
-   moves to the My leads tab. */
+   Claimed leads live inside their task (My in progress / My closed). There is no separate "My leads" tab:
+   claimed leads that have no task at all sit in one extra card at the bottom. */
 export function MyTaskTab({ ctx, members, isManager, onOpen, onCall, selected, onSelect, onChanged }) {
   const { loading, data, error } = useFetch(() => leadApi.get("GetMyTasks", ctx), [ctx.groupId, selected]);
+  const other = useFetch(
+    () =>
+      Promise.all(["InProgress", "Closed"].map((status) => leadApi.get("GetMyLeads", { ...ctx, status, untracked: true, page: 1, pageSize: 1 }))).then(
+        ([a, b]) => ({ inProgress: a.total, closed: b.total })
+      ),
+    [ctx.groupId, selected]
+  );
 
+  if (selected?.id === "none") {
+    return (
+      <div>
+        <button className="lds-btn lds-btn--ghost lds-btn--sm" style={{ marginBottom: 10 }} onClick={() => onSelect(null)}>
+          <ArrowLeft size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+          My task
+        </button>
+        <LeadsTab ctx={ctx} mode="mine" members={members} onOpen={onOpen} onCall={onCall} fixedTask="none" />
+      </div>
+    );
+  }
   if (selected) {
     return (
       <TaskWork ctx={ctx} task={selected} members={members} isManager={isManager} onOpen={onOpen} onChanged={onChanged}
@@ -677,14 +656,16 @@ export function MyTaskTab({ ctx, members, isManager, onOpen, onCall, selected, o
   }
 
   const tasks = data || [];
+  const o = other.data;
+  const hasOther = !!o && o.inProgress + o.closed > 0;
   return (
     <div>
-      <p className="lds-copy">Tasks given to you by the person above you. Work them, or give them on to the people who report to you.</p>
+      <p className="lds-copy">Task leads given to you by your manager. Work them, or give them on to the people who report to you.</p>
       {error && <p className="lds-error">{error}</p>}
       {loading && !data ? (
         <p className="lds-muted">Loading…</p>
-      ) : tasks.length === 0 ? (
-        <p className="lds-muted">No task on your list yet.{isManager ? " Tap + to create a task and upload its leads." : " Your manager gives out task leads."}</p>
+      ) : tasks.length === 0 && !hasOther ? (
+        <p className="lds-muted">Nothing on your list yet. Your manager gives out task leads from Task leads.</p>
       ) : (
         tasks.map((t) => (
           <TaskCard
@@ -705,6 +686,14 @@ export function MyTaskTab({ ctx, members, isManager, onOpen, onCall, selected, o
             onClick={() => onSelect({ id: String(t.taskId), name: t.name })}
           />
         ))
+      )}
+      {hasOther && (
+        <div className="lds-task-item lds-row--click" onClick={() => onSelect({ id: "none", name: "Leads without a task" })}>
+          <div className="lds-task-head">
+            <div className="lds-row-name">Leads without a task</div>
+          </div>
+          <div className="lds-row-sub">{o.inProgress} in progress · {o.closed} closed</div>
+        </div>
       )}
     </div>
   );
