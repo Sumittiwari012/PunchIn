@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, CheckCircle2, Inbox, ListChecks, MoreVertical, Plus, Users } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Inbox, MoreVertical, Plus, UserCheck, Users } from "lucide-react";
 import { groupApi, errMsg } from "./leadsApi";
 import { LEAD_STYLES, Sheet, useReturnFromCall } from "./LeadUi";
-import { PoolTab, LeadsTab, CustomersTab, AddLeadForm, TaskLeadsTab, MyTaskTab } from "./LeadLists";
+import { PoolTab, LeadsTab, CustomersTab, AddLeadForm, MyTaskTab } from "./LeadLists";
 import LeadDetail from "./LeadDetail";
 import LeadMonitoring from "./LeadMonitoring";
 import { GroupTab, CreateGroupForm, BulkUploadForm } from "./LeadGroupManage";
@@ -12,8 +12,8 @@ const GROUP_KEY = "punchin_lead_group";
 // Bottom bar: the things used all day
 const NAV = [
   { id: "all", label: "All leads", Icon: Inbox },
+  { id: "mine", label: "My leads", Icon: UserCheck },
   { id: "mytask", label: "My task", Icon: CheckCircle2 },
-  { id: "task", label: "Task leads", Icon: ListChecks },
   { id: "team", label: "Team", Icon: Users },
 ];
 
@@ -24,14 +24,14 @@ const MENU_PAGES = [
   { id: "group", label: "Group" },
 ];
 
-const TITLES = { all: "All leads", mytask: "My task", task: "Task leads", team: "Team", customers: "Customers", monitor: "Monitor", group: "Group" };
+const TITLES = { all: "All leads", mine: "My leads", mytask: "My task", team: "Team", customers: "Customers", monitor: "Monitor", group: "Group" };
 
 /**
  * Leads area of the employee app, laid out like WhatsApp:
  *   - top bar: group name + three-dots menu (Customers, Monitor, Group, switch group, new group)
- *   - bottom bar: All leads / My task (task leads given to me by the person above: work them or split them to my
- *     immediate reporters; managers can also keep some) / Task leads (every task and its progress) / Team
- *   - floating + button: add a lead
+ *   - bottom bar: All leads (the pool, no tasks) / My leads (every lead I claimed) / My task (tasks given to me by the
+ *     person above: work them or split them to my immediate reporters; managers can also keep some) / Team
+ *   - floating + button: add a lead (on My task, managers: create a task and upload its leads)
  * Everything lives inside a GROUP.
  * Props: user = the cached login profile (needs userId + companyId).
  */
@@ -45,7 +45,6 @@ export default function EmployeeLeads({ user }) {
   const [creating, setCreating] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [taskSel, setTaskSel] = useState(null); // Task leads: the task that is open ({ id, name }) or null = task list
   const [myTaskSel, setMyTaskSel] = useState(null); // My task: the task that is open ({ id, name }) or null = task list
   const [uploading, setUploading] = useState(false); // Task leads: upload sheet (create task + upload)
   const [toast, setToast] = useState(null);
@@ -140,7 +139,6 @@ export default function EmployeeLeads({ user }) {
     setGroupId(id);
     setTab("all");
     setTeamHandler(null);
-    setTaskSel(null);
     setMyTaskSel(null);
   };
   const newGroup = () => {
@@ -151,7 +149,7 @@ export default function EmployeeLeads({ user }) {
   const onMenuPage = MENU_PAGES.some((p) => p.id === tab);
   const showBack = creating || onMenuPage;
   const goBack = () => (creating ? setCreating(false) : setTab("all"));
-  const showFab = !loading && !!groupId && !creating && tab !== "monitor" && tab !== "group" && tab !== "mytask";
+  const showFab = !loading && !!groupId && !creating && tab !== "monitor" && tab !== "group" && (tab !== "mytask" || isManager);
 
   return (
     <div className="lds-view">
@@ -243,11 +241,9 @@ export default function EmployeeLeads({ user }) {
               {!creating && groupId && (
                 <div key={`${groupId}-${refresh}`}>
                   {tab === "all" && <PoolTab ctx={ctx} members={members} isManager={isManager} onOpen={setOpenLeadId} />}
+                  {tab === "mine" && <LeadsTab ctx={ctx} mode="mine" members={members} onOpen={setOpenLeadId} onCall={onCall} />}
                   {tab === "mytask" && (
                     <MyTaskTab ctx={ctx} members={members} isManager={isManager} onOpen={setOpenLeadId} onCall={onCall} selected={myTaskSel} onSelect={setMyTaskSel} onChanged={loadGroups} />
-                  )}
-                  {tab === "task" && (
-                    <TaskLeadsTab ctx={ctx} members={members} isManager={isManager} onOpen={setOpenLeadId} selected={taskSel} onSelect={setTaskSel} onChanged={loadGroups} />
                   )}
                   {tab === "team" && (
                     <LeadsTab
@@ -290,8 +286,8 @@ export default function EmployeeLeads({ user }) {
         {showFab && (
           <button
             className="lds-fab"
-            onClick={() => (tab === "task" ? setUploading(true) : setAdding(true))}
-            aria-label={tab === "task" ? "Upload task leads" : "Add a lead"}
+            onClick={() => (tab === "mytask" ? setUploading(true) : setAdding(true))}
+            aria-label={tab === "mytask" ? "Create a task / upload task leads" : "Add a lead"}
           >
             <Plus size={26} />
           </button>

@@ -625,29 +625,10 @@ export function TaskLeadsTab({ ctx, members, isManager, onOpen, selected, onSele
 /* My task: everything given to me by the person above me (managers also hold the leads nobody has been given yet,
    and can keep some for themselves). Open a task to work my list. "Split to my team" gives leads to my IMMEDIATE
    reporters; they can pass theirs on, and I can take back what they have not worked yet.
-   Claimed leads live inside their task (My in progress / My closed). There is no separate "My leads" tab:
-   claimed leads that have no task at all sit in one extra card at the bottom. */
+   Only tasks are shown here. Every lead I claimed (task or not) is listed in the My leads tab. */
 export function MyTaskTab({ ctx, members, isManager, onOpen, onCall, selected, onSelect, onChanged }) {
   const { loading, data, error } = useFetch(() => leadApi.get("GetMyTasks", ctx), [ctx.groupId, selected]);
-  const other = useFetch(
-    () =>
-      Promise.all(["InProgress", "Closed"].map((status) => leadApi.get("GetMyLeads", { ...ctx, status, untracked: true, page: 1, pageSize: 1 }))).then(
-        ([a, b]) => ({ inProgress: a.total, closed: b.total })
-      ),
-    [ctx.groupId, selected]
-  );
 
-  if (selected?.id === "none") {
-    return (
-      <div>
-        <button className="lds-btn lds-btn--ghost lds-btn--sm" style={{ marginBottom: 10 }} onClick={() => onSelect(null)}>
-          <ArrowLeft size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-          My task
-        </button>
-        <LeadsTab ctx={ctx} mode="mine" members={members} onOpen={onOpen} onCall={onCall} fixedTask="none" />
-      </div>
-    );
-  }
   if (selected) {
     return (
       <TaskWork ctx={ctx} task={selected} members={members} isManager={isManager} onOpen={onOpen} onChanged={onChanged}
@@ -656,16 +637,14 @@ export function MyTaskTab({ ctx, members, isManager, onOpen, onCall, selected, o
   }
 
   const tasks = data || [];
-  const o = other.data;
-  const hasOther = !!o && o.inProgress + o.closed > 0;
   return (
     <div>
-      <p className="lds-copy">Task leads given to you by your manager. Work them, or give them on to the people who report to you.</p>
+      <p className="lds-copy">Tasks given to you by the person above you. Work them, or give them on to the people who report to you.</p>
       {error && <p className="lds-error">{error}</p>}
       {loading && !data ? (
         <p className="lds-muted">Loading…</p>
-      ) : tasks.length === 0 && !hasOther ? (
-        <p className="lds-muted">Nothing on your list yet. Your manager gives out task leads from Task leads.</p>
+      ) : tasks.length === 0 ? (
+        <p className="lds-muted">No task on your list yet.{isManager ? " Tap + to create a task and upload its leads." : " Your manager gives out task leads."}</p>
       ) : (
         tasks.map((t) => (
           <TaskCard
@@ -686,14 +665,6 @@ export function MyTaskTab({ ctx, members, isManager, onOpen, onCall, selected, o
             onClick={() => onSelect({ id: String(t.taskId), name: t.name })}
           />
         ))
-      )}
-      {hasOther && (
-        <div className="lds-task-item lds-row--click" onClick={() => onSelect({ id: "none", name: "Leads without a task" })}>
-          <div className="lds-task-head">
-            <div className="lds-row-name">Leads without a task</div>
-          </div>
-          <div className="lds-row-sub">{o.inProgress} in progress · {o.closed} closed</div>
-        </div>
       )}
     </div>
   );
