@@ -88,7 +88,7 @@ function PersonClaims({ ctx, taskId, handlerUserId, onOpen }) {
 
 // One task, person by person: what each was given and how much of it is done.
 // Managers see everyone in the group; others see themselves and the people below them.
-function TaskPeople({ ctx, taskId, onViewPerson, onOpen }) {
+export function TaskPeople({ ctx, taskId, onViewPerson, onOpen }) {
   const { loading, data, error } = useFetch(() => leadApi.get("GetTaskProgress", { ...ctx, taskId }), [ctx.groupId, taskId]);
   const [openPerson, setOpenPerson] = useState(null); // person whose claimed leads are shown
   if (loading && !data) return <p className="lds-muted">Loading…</p>;
