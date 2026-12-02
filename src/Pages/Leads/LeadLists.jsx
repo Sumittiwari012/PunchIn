@@ -703,7 +703,8 @@ export function LeadsTab({ ctx, mode, members, onOpen, onCall, presetHandler, on
   return (
     <div>
       <SearchBox value={search} onChange={setSearch} />
-      {fixedTask === undefined && <TaskFilter tasks={tasks} value={taskF} onChange={setTaskF} allowAny allowNone />}
+      {/* My leads = every lead I claimed, so no task dropdown there; Team keeps it */}
+      {mode !== "mine" && fixedTask === undefined && <TaskFilter tasks={tasks} value={taskF} onChange={setTaskF} allowAny allowNone />}
       <div className="lds-chips">
         {["InProgress", "Closed"].map((s) => (
           <button key={s} className={`lds-chip ${status === s ? "lds-chip--active" : ""}`} onClick={() => setStatus(s)}>
